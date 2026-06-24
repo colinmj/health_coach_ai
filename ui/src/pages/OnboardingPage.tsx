@@ -23,10 +23,15 @@ const SETUP_NOTES: Record<string, { text: string; inputLabel?: string; inputPlac
     inputLabel: 'Hevy API Key',
     inputPlaceholder: 'Paste your Hevy API key…',
   },
-  oura: {
-    text: 'Once setup is complete, connect your Oura account from the sidebar.',
-    oauthProvider: 'oura',
-  },
+  // DISABLED: oura — uncomment to re-enable
+  // oura: {
+  //   text: 'Once setup is complete, connect your Oura account from the sidebar.',
+  //   oauthProvider: 'oura',
+  // },
+  // DISABLED: strong — uncomment to re-enable
+  // strong: {
+  //   text: 'Export your workout history from the Strong app as a CSV and upload via the sidebar.',
+  // },
   whoop: {
     text: 'Once setup is complete, connect your Whoop account from the sidebar.',
   },

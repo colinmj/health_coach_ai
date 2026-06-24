@@ -452,3 +452,38 @@ export async function getProgressPhotos(page = 1): Promise<ProgressPhotosPage> {
   if (!res.ok) throw new Error('Failed to fetch progress photos')
   return res.json()
 }
+
+export function analyzeProgressPhotos(
+  photoIds: number[],
+  handlers: {
+    onToken: (text: string) => void
+    onDone: (analysisId: number) => void
+    onError: (err: Error) => void
+  },
+  signal: AbortSignal,
+) {
+  let doneReceived = false
+  authHeaders().then((headers) => {
+    fetchEventSource(`${BASE}/progress-photos/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ photo_ids: photoIds }),
+      signal,
+      onmessage(ev) {
+
+        const event = JSON.parse(ev.data)
+        if (event.type === 'token') handlers.onToken(event.text)
+        else if (event.type === 'done') { doneReceived = true; handlers.onDone(event.analysis_id) }
+        else if (event.type === 'error') handlers.onError(new Error(event.error ?? 'Analysis failed'))
+      },
+      onclose() {
+        if (!doneReceived) handlers.onError(new Error('Stream closed unexpectedly'))
+      },
+      onerror(err) {
+        if (err instanceof Error && err.name === 'AbortError') throw err
+        handlers.onError(err instanceof Error ? err : new Error('Analysis failed'))
+        throw err
+      },
+    })
+  })
+}

@@ -1,5 +1,5 @@
-import io
-import zipfile
+# DISABLED: import io  — restore when Apple Health endpoint is re-enabled
+# DISABLED: import zipfile  — restore when Apple Health endpoint is re-enabled
 
 import anthropic
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
@@ -10,10 +10,10 @@ from sync.utils import needs_sync
 from sync.hevy import sync_workouts
 from sync.whoop import sync_whoop
 from sync.withings import sync_withings
-from sync.oura import sync_oura
+# DISABLED: from sync.oura import sync_oura
 from sync.cronometer import auto_sync_csv
-from sync.strong import sync_strong_csv
-from sync.apple_health import sync_apple_health_xml
+# DISABLED: from sync.strong import sync_strong_csv
+# DISABLED: from sync.apple_health import sync_apple_health_xml
 from sync.bloodwork import extract_biomarkers, upsert_biomarkers
 from sync.form_analysis import SUPPORTED_EXERCISES, analyze_video, save_form_analysis
 
@@ -39,7 +39,7 @@ def _run_pending_syncs(user_id: int) -> None:
         "hevy":     sync_workouts,
         "whoop":    sync_whoop,
         "withings": sync_withings,
-        "oura":     sync_oura,
+        # DISABLED: "oura": sync_oura,
     }
 
     for source, handler in _SYNC_HANDLERS.items():
@@ -89,56 +89,56 @@ async def upload_csv(
     return result
 
 
-@router.post("/upload-strong")
-async def upload_strong(
-    file: UploadFile = File(...),
-    user_id: int = Depends(get_current_user_id),
-) -> dict:
-    """Accept a Strong workout CSV export, upsert into strong_workouts / exercises / sets."""
-    content = await file.read()
-    try:
-        with get_connection() as conn:
-            count = sync_strong_csv(content, user_id, conn)
-            conn.execute(
-                "UPDATE user_integrations SET last_synced_at=NOW() WHERE user_id=%s AND source='strong'",
-                (user_id,),
-            )
-            conn.commit()
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-    return {"workouts_imported": count}
+# DISABLED: Strong upload endpoint — uncomment to re-enable (also restore import above)
+# @router.post("/upload-strong")
+# async def upload_strong(
+#     file: UploadFile = File(...),
+#     user_id: int = Depends(get_current_user_id),
+# ) -> dict:
+#     content = await file.read()
+#     try:
+#         with get_connection() as conn:
+#             count = sync_strong_csv(content, user_id, conn)
+#             conn.execute(
+#                 "UPDATE user_integrations SET last_synced_at=NOW() WHERE user_id=%s AND source='strong'",
+#                 (user_id,),
+#             )
+#             conn.commit()
+#     except ValueError as exc:
+#         raise HTTPException(status_code=422, detail=str(exc))
+#     return {"workouts_imported": count}
 
 
-@router.post("/upload-apple-health")
-async def upload_apple_health(
-    file: UploadFile = File(...),
-    user_id: int = Depends(get_current_user_id),
-) -> dict:
-    """Accept an Apple Health export ZIP or raw export.xml, upsert sleep/recovery/body/cardio data."""
-    content = await file.read()
-    if content[:2] == b'PK':  # ZIP magic bytes
-        try:
-            with zipfile.ZipFile(io.BytesIO(content)) as zf:
-                xml_name = next(
-                    (n for n in zf.namelist() if n.endswith('export.xml')), None
-                )
-                if xml_name is None:
-                    raise HTTPException(status_code=422, detail="No export.xml found in ZIP")
-                with zf.open(xml_name) as xml_file:
-                    content = xml_file.read()
-        except zipfile.BadZipFile:
-            raise HTTPException(status_code=422, detail="Invalid ZIP file")
-    try:
-        with get_connection() as conn:
-            counts = sync_apple_health_xml(content, user_id, conn)
-            conn.execute(
-                "UPDATE user_integrations SET last_synced_at=NOW() WHERE user_id=%s AND source='apple_health'",
-                (user_id,),
-            )
-            conn.commit()
-    except (ValueError, Exception) as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-    return {"rows_imported": counts}
+# DISABLED: Apple Health upload endpoint — uncomment to re-enable (also restore import above)
+# @router.post("/upload-apple-health")
+# async def upload_apple_health(
+#     file: UploadFile = File(...),
+#     user_id: int = Depends(get_current_user_id),
+# ) -> dict:
+#     content = await file.read()
+#     if content[:2] == b'PK':  # ZIP magic bytes
+#         try:
+#             with zipfile.ZipFile(io.BytesIO(content)) as zf:
+#                 xml_name = next(
+#                     (n for n in zf.namelist() if n.endswith('export.xml')), None
+#                 )
+#                 if xml_name is None:
+#                     raise HTTPException(status_code=422, detail="No export.xml found in ZIP")
+#                 with zf.open(xml_name) as xml_file:
+#                     content = xml_file.read()
+#         except zipfile.BadZipFile:
+#             raise HTTPException(status_code=422, detail="Invalid ZIP file")
+#     try:
+#         with get_connection() as conn:
+#             counts = sync_apple_health_xml(content, user_id, conn)
+#             conn.execute(
+#                 "UPDATE user_integrations SET last_synced_at=NOW() WHERE user_id=%s AND source='apple_health'",
+#                 (user_id,),
+#             )
+#             conn.commit()
+#     except (ValueError, Exception) as exc:
+#         raise HTTPException(status_code=422, detail=str(exc))
+#     return {"rows_imported": counts}
 
 
 @router.post("/upload-bloodwork")

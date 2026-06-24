@@ -615,6 +615,21 @@ CREATE INDEX IF NOT EXISTS idx_progress_photos_user_taken ON progress_photos (us
 
 
 -- -----------------------------------------------------------------------------
+-- Physique Analyses
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS physique_analyses (
+    id             SERIAL       PRIMARY KEY,
+    user_id        INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    photo_ids      INTEGER[]    NOT NULL,
+    analysis_text  TEXT,
+    model_version  TEXT         NOT NULL,
+    status         TEXT         NOT NULL DEFAULT 'pending',
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_physique_analyses_user ON physique_analyses (user_id, created_at DESC);
+
+
+-- -----------------------------------------------------------------------------
 -- Views  (scoped to user_id — app layer always filters by user_id)
 -- -----------------------------------------------------------------------------
 

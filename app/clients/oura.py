@@ -79,6 +79,13 @@ class OuraClient:
             params["start_date"] = start_date
         yield from self._iter_collection("/v2/usercollection/sleep", params)
 
+    def iter_daily_sleep(self, start_date: str | None = None) -> Iterator[dict]:
+        """Yield daily sleep summaries (average_hrv, lowest_heart_rate, etc.)."""
+        params: dict = {}
+        if start_date:
+            params["start_date"] = start_date
+        yield from self._iter_collection("/v2/usercollection/daily_sleep", params)
+
     def iter_readiness(self, start_date: str | None = None) -> Iterator[dict]:
         """Yield all daily readiness records (recovery score, HRV, RHR)."""
         params: dict = {}

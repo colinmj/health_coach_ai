@@ -88,10 +88,16 @@ def _upsert_sleep(conn: psycopg.Connection[dict[str, Any]], record: dict, user_i
 # DB helpers — readiness (recovery)
 # ---------------------------------------------------------------------------
 
-def _upsert_readiness(conn: psycopg.Connection[dict[str, Any]], record: dict, user_id: int) -> None:
+def _upsert_readiness(
+    conn: psycopg.Connection[dict[str, Any]],
+    record: dict,
+    user_id: int,
+    daily_sleep_by_day: dict[str, dict],
+) -> None:
     readiness_id = str(record["id"])
     date = record.get("day", "")
-    contributors = record.get("contributors") or {}
+    # HRV and RHR live on /daily_sleep, not /daily_readiness
+    daily_sleep = daily_sleep_by_day.get(date, {})
 
     existing = conn.execute(
         "SELECT id FROM recovery WHERE source = 'oura' AND external_id = %s AND user_id = %s",
@@ -102,8 +108,8 @@ def _upsert_readiness(conn: psycopg.Connection[dict[str, Any]], record: dict, us
         date,
         None,   # score_state
         record.get("score"),
-        record.get("average_hrv"),
-        record.get("lowest_heart_rate"),
+        daily_sleep.get("average_hrv"),
+        daily_sleep.get("lowest_heart_rate"),
         None,   # spo2_percentage — not in v2 readiness
         None,   # skin_temp_celsius
         None,   # strain
@@ -159,6 +165,12 @@ def sync_oura() -> None:
         sleeps = list(client.iter_sleep(start_date=start_date))
         print(f"  {len(sleeps)} sleep records found")
 
+        print("Fetching daily sleep summaries…")
+        daily_sleep_by_day = {
+            r["day"]: r for r in client.iter_daily_sleep(start_date=start_date)
+        }
+        print(f"  {len(daily_sleep_by_day)} daily sleep summaries found")
+
         print("Fetching readiness…")
         readiness_records = list(client.iter_readiness(start_date=start_date))
         print(f"  {len(readiness_records)} readiness records found")
@@ -170,7 +182,7 @@ def sync_oura() -> None:
         print(f"Sleep synced: {len(sleeps)} rows")
 
         for record in readiness_records:
-            _upsert_readiness(conn, record, user_id)
+            _upsert_readiness(conn, record, user_id, daily_sleep_by_day)
         conn.commit()
         print(f"Readiness synced: {len(readiness_records)} rows")
 

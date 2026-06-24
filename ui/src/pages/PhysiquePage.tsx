@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { uploadProgressPhoto, getProgressPhotos, deleteProgressPhoto, type ProgressPhoto } from '@/lib/api'
+import { uploadProgressPhoto, getProgressPhotos, deleteProgressPhoto, analyzeProgressPhotos, type ProgressPhoto } from '@/lib/api'
 import { ChevronLeft, ChevronRight, Check, Trash2 } from 'lucide-react'
 
 const CONSENT_KEY = 'physique_consent_v1'
@@ -117,9 +117,15 @@ function TransformationCard({ photo }: { photo: ProgressPhoto }) {
 function TransformationSection({
   selectedPhotos,
   onAnalyze,
+  analysisText,
+  analysisStreaming,
+  analysisError,
 }: {
   selectedPhotos: ProgressPhoto[]
   onAnalyze: () => void
+  analysisText: string
+  analysisStreaming: boolean
+  analysisError: string | null
 }) {
   const sorted = [...selectedPhotos].sort((a, b) =>
     a.taken_at.localeCompare(b.taken_at),
@@ -152,10 +158,33 @@ function TransformationSection({
           {selectedPhotos.length >= 2 && (
             <button
               onClick={onAnalyze}
-              className="w-full rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+              disabled={analysisStreaming}
+              className="w-full rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             >
-              Ask Donnie to analyze progress
+              {analysisStreaming && (
+                <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary-foreground border-t-transparent" />
+              )}
+              {analysisStreaming ? 'Analyzing…' : 'Ask Donnie to analyze progress'}
             </button>
+          )}
+
+          {analysisError && (
+            <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{analysisError}</p>
+          )}
+
+          {(analysisText || analysisStreaming) && (
+            <div className="rounded-lg border bg-muted/30 px-4 py-4 space-y-1.5">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Donnie's Analysis</p>
+              {analysisText ? (
+                <p className="text-sm leading-relaxed whitespace-pre-wrap">{analysisText}</p>
+              ) : (
+                <div className="space-y-2 animate-pulse">
+                  <div className="h-3 rounded bg-muted-foreground/20 w-full" />
+                  <div className="h-3 rounded bg-muted-foreground/20 w-5/6" />
+                  <div className="h-3 rounded bg-muted-foreground/20 w-4/6" />
+                </div>
+              )}
+            </div>
           )}
         </>
       )}
@@ -175,6 +204,10 @@ export function PhysiquePage() {
   const [successCount, setSuccessCount] = useState<number | null>(null)
   const [page, setPage] = useState(1)
   const [selectedPhotos, setSelectedPhotos] = useState<ProgressPhoto[]>([])
+  const [analysisText, setAnalysisText] = useState('')
+  const [analysisStreaming, setAnalysisStreaming] = useState(false)
+  const [analysisError, setAnalysisError] = useState<string | null>(null)
+  const analyzeAbortRef = useRef<AbortController | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const queryClient = useQueryClient()
 
@@ -201,7 +234,25 @@ export function PhysiquePage() {
   }
 
   function handleAnalyze() {
-    // Phase 2: dispatch to Donnie via chat
+    analyzeAbortRef.current?.abort()
+    const controller = new AbortController()
+    analyzeAbortRef.current = controller
+    setAnalysisText('')
+    setAnalysisError(null)
+    setAnalysisStreaming(true)
+
+    analyzeProgressPhotos(
+      selectedPhotos.map((p) => p.id),
+      {
+        onToken: (text) => setAnalysisText((prev) => prev + text),
+        onDone: () => setAnalysisStreaming(false),
+        onError: (err) => {
+          setAnalysisStreaming(false)
+          setAnalysisError(err.message)
+        },
+      },
+      controller.signal,
+    )
   }
 
   async function handleDelete(photo: ProgressPhoto) {
@@ -335,6 +386,9 @@ export function PhysiquePage() {
         <TransformationSection
           selectedPhotos={selectedPhotos}
           onAnalyze={handleAnalyze}
+          analysisText={analysisText}
+          analysisStreaming={analysisStreaming}
+          analysisError={analysisError}
         />
       )}
 

@@ -1,12 +1,14 @@
 # Commands
 
 ## Setup
+
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
 ## Syncing data
+
 ```bash
 # Hevy (workouts)
 PYTHONPATH=app python -m sync.hevy
@@ -23,6 +25,7 @@ PYTHONPATH=app python -m sync.cronometer path/to/dailysummary.csv
 ```
 
 ## Auth (if tokens are missing/expired)
+
 ```bash
 PYTHONPATH=app python -m sync.whoop_auth
 PYTHONPATH=app python -m sync.withings_auth
@@ -48,14 +51,8 @@ npm run dev
 
 Vite proxies `/api/*` → `http://localhost:8000`, so both must be running.
 
-## RAG / Knowledge base
-```bash
-# Ingest a PDF or URL into the knowledge base
-PYTHONPATH=app python -m sync.documents path/to/file.pdf "Document Name"
-PYTHONPATH=app python -m sync.documents https://example.com/article "Document Name"
-```
-
 ## Agent
+
 ```bash
 # Interactive prompt
 PYTHONPATH=app python -m agent.agent
@@ -65,7 +62,11 @@ PYTHONPATH=app python -m agent.agent "how did my sleep affect my lifting this we
 ```
 
 ## Database
+
 ```bash
+# Start the database (Docker)
+docker compose up -d db
+
 # Open psql
 psql $DATABASE_URL
 

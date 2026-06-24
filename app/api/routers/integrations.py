@@ -15,14 +15,15 @@ CATALOGUE = [
         "data_types":  ["strength_workouts"],
         "env_key":     "HEVY_API_KEY",
     },
-    {
-        "source":      "strong",
-        "label":       "Strong",
-        "description": "Strength workout history — CSV export",
-        "auth_type":   "upload",
-        "data_types":  ["strength_workouts"],
-        "env_key":     None,
-    },
+    # DISABLED: Strong — uncomment to re-enable
+    # {
+    #     "source":      "strong",
+    #     "label":       "Strong",
+    #     "description": "Strength workout history — CSV export",
+    #     "auth_type":   "upload",
+    #     "data_types":  ["strength_workouts"],
+    #     "env_key":     None,
+    # },
     {
         "source":      "whoop",
         "label":       "Whoop",
@@ -31,22 +32,24 @@ CATALOGUE = [
         "data_types":  ["sleep", "hrv_recovery", "activities"],
         "env_key":     "WHOOP_CLIENT_ID",
     },
-    {
-        "source":      "oura",
-        "label":       "Oura",
-        "description": "Sleep, HRV, readiness score",
-        "auth_type":   "oauth",
-        "data_types":  ["sleep", "hrv_recovery"],
-        "env_key":     "OURA_CLIENT_ID",
-    },
-    {
-        "source":      "apple_health",
-        "label":       "Apple Health",
-        "description": "All domains — export from the Health app",
-        "auth_type":   "upload",
-        "data_types":  ["sleep", "hrv_recovery", "strength_workouts", "activities", "body_composition", "nutrition"],
-        "env_key":     None,
-    },
+    # DISABLED: Oura — uncomment to re-enable
+    # {
+    #     "source":      "oura",
+    #     "label":       "Oura",
+    #     "description": "Sleep, HRV, readiness score",
+    #     "auth_type":   "oauth",
+    #     "data_types":  ["sleep", "hrv_recovery"],
+    #     "env_key":     "OURA_CLIENT_ID",
+    # },
+    # DISABLED: Apple Health — uncomment to re-enable
+    # {
+    #     "source":      "apple_health",
+    #     "label":       "Apple Health",
+    #     "description": "All domains — export from the Health app",
+    #     "auth_type":   "upload",
+    #     "data_types":  ["sleep", "hrv_recovery", "strength_workouts", "activities", "body_composition", "nutrition"],
+    #     "env_key":     None,
+    # },
     {
         "source":      "withings",
         "label":       "Withings",
