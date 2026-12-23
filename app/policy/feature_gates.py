@@ -1,8 +1,9 @@
 """
 Feature gate system.
 
-Three enforcement points:
-  1. require_feature()        — FastAPI route dependency (HTTP 403 before work starts)
+Enforcement points:
+  1. check_feature()          — raises FeatureNotAvailable; api/deps.py wraps it as a
+                                route dependency (HTTP 403 before work starts)
   2. has_feature()            — inline conditional checks inside tools/analytics
   3. tool_requires_feature()  — LangChain tool decorator (returns error string instead of running)
 """
@@ -12,11 +13,9 @@ from __future__ import annotations
 import logging
 from functools import wraps
 
-from fastapi import Depends, HTTPException
-
-from api.auth import get_current_user_id
+from policy.errors import FeatureNotAvailable
 from policy.tiers import FEATURE_MATRIX, FEATURE_MIN_TIER, Feature
-from db.connection import get_connection
+from policy.usage import get_user_tier  # re-exported: callers import it from here
 from db.context import get_request_user_id
 
 logger = logging.getLogger(__name__)
@@ -24,46 +23,29 @@ logger = logging.getLogger(__name__)
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
-def get_user_tier(user_id: int) -> str:
-    with get_connection() as conn:
-        row = conn.execute(
-            "SELECT tier FROM users WHERE id = %s",
-            (user_id,),
-        ).fetchone()
-    return row["tier"] if row else "free"
-
-
 def has_feature(tier: str, feature: Feature) -> bool:
     """Return True if the given tier has access to the feature."""
     return feature in FEATURE_MATRIX.get(tier, set())
 
 
-# ─── FastAPI route dependency ─────────────────────────────────────────────────
+# ─── Route-level check ────────────────────────────────────────────────────────
 
-def require_feature(feature: Feature):
+def check_feature(user_id: int, feature: Feature) -> None:
     """
-    FastAPI dependency factory. Raises HTTP 403 if the current user's tier
-    does not include the requested feature.
+    Raise FeatureNotAvailable if the user's tier does not include the feature.
 
-    Usage:
-        @router.post("/analysis/regression")
-        async def regression(_, = Depends(require_feature(Feature.LINEAR_REGRESSION))):
+    For routes, use api.deps.require_feature(feature), which maps this to HTTP 403.
     """
-    async def dependency(user_id: int = Depends(get_current_user_id)) -> None:
-        tier = get_user_tier(user_id)
-        if not has_feature(tier, feature):
-            required = FEATURE_MIN_TIER.get(feature, "pro")
-            raise HTTPException(
-                status_code=403,
-                detail={
-                    "error": "feature_not_available",
-                    "message": f"This feature requires the {required.title()} plan.",
-                    "required_tier": required,
-                    "current_tier": tier,
-                    "feature": feature.value,
-                },
-            )
-    return Depends(dependency)
+    tier = get_user_tier(user_id)
+    if not has_feature(tier, feature):
+        required = FEATURE_MIN_TIER.get(feature, "pro")
+        raise FeatureNotAvailable({
+            "error": "feature_not_available",
+            "message": f"This feature requires the {required.title()} plan.",
+            "required_tier": required,
+            "current_tier": tier,
+            "feature": feature.value,
+        })
 
 
 # ─── LangChain tool decorator ─────────────────────────────────────────────────

@@ -2,7 +2,8 @@
 Token budget middleware.
 
 Two-layer protection:
-  1. check_budget_dependency — FastAPI dependency, pre-flight monthly + per-query check
+  1. check_budget — pre-flight monthly + per-query check; raises BudgetExhausted
+     (api/deps.py exposes it as the check_budget_dependency route dependency)
   2. TokenBudgetCallback — LangChain callback, accumulates tokens mid-run and raises
      if the per-query cap is hit; persists usage after the run (including partial runs).
 """
@@ -13,36 +14,18 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import Depends, HTTPException
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.outputs import LLMResult
 
-from api.auth import get_current_user_id
+from policy.errors import BudgetExhausted
 from policy.tiers import TIERS
+from policy.usage import get_tokens_used, get_user_tier, next_period_reset
 from db.connection import get_connection
 
 logger = logging.getLogger(__name__)
 
 
 # ─── DB helpers ───────────────────────────────────────────────────────────────
-
-def _get_tokens_used(user_id: int, period: str) -> int:
-    with get_connection() as conn:
-        row = conn.execute(
-            "SELECT tokens_used FROM token_usage WHERE user_id = %s AND period = %s",
-            (user_id, period),
-        ).fetchone()
-    return row["tokens_used"] if row else 0
-
-
-def _get_user_tier(user_id: int) -> str:
-    with get_connection() as conn:
-        row = conn.execute(
-            "SELECT tier FROM users WHERE id = %s",
-            (user_id,),
-        ).fetchone()
-    return row["tier"] if row else "free"
-
 
 def increment_usage(user_id: int, tokens: int) -> None:
     """Add tokens to the current month's usage (upsert)."""
@@ -62,59 +45,48 @@ def increment_usage(user_id: int, tokens: int) -> None:
         )
 
 
-# ─── Pre-flight FastAPI dependency ────────────────────────────────────────────
+# ─── Pre-flight check ─────────────────────────────────────────────────────────
 
-async def check_budget_dependency(
-    user_id: int = Depends(get_current_user_id),
-) -> dict:
+def check_budget(user_id: int) -> dict:
     """
-    FastAPI dependency. Checks monthly balance before any agent work starts.
+    Check monthly balance before any agent work starts.
 
     Returns budget context dict so the route can pass it to astream_run:
       {"user_id", "tier", "remaining", "per_query_cap"}
 
-    Raises HTTP 402 on:
+    Raises BudgetExhausted (HTTP 402 at the API layer) on:
       - monthly_budget_exhausted  — balance is zero
       - insufficient_budget       — remaining < 25% of per-query cap
     """
-    period = datetime.now(timezone.utc).strftime("%Y-%m")
-    tier = _get_user_tier(user_id)
+    now = datetime.now(timezone.utc)
+    period = now.strftime("%Y-%m")
+    tier = get_user_tier(user_id)
     tier_cfg = TIERS.get(tier, TIERS["free"])
     monthly_limit = tier_cfg["monthly_tokens"]
     per_query_cap = tier_cfg["per_query_tokens"]
 
-    tokens_used = _get_tokens_used(user_id, period)
+    tokens_used = get_tokens_used(user_id, period)
     remaining = monthly_limit - tokens_used
 
     # First day of next month as reset hint for UI
-    now = datetime.now(timezone.utc)
-    if now.month == 12:
-        resets = datetime(now.year + 1, 1, 1, tzinfo=timezone.utc).isoformat()
-    else:
-        resets = datetime(now.year, now.month + 1, 1, tzinfo=timezone.utc).isoformat()
+    resets = next_period_reset(now)
 
     if remaining <= 0:
-        raise HTTPException(
-            status_code=402,
-            detail={
-                "error": "monthly_budget_exhausted",
-                "message": "You've used your monthly token allocation. Your budget resets on the 1st.",
-                "resets": resets,
-                "tier": tier,
-            },
-        )
+        raise BudgetExhausted({
+            "error": "monthly_budget_exhausted",
+            "message": "You've used your monthly token allocation. Your budget resets on the 1st.",
+            "resets": resets,
+            "tier": tier,
+        })
 
     if remaining < per_query_cap * 0.25:
-        raise HTTPException(
-            status_code=402,
-            detail={
-                "error": "insufficient_budget",
-                "message": f"You have {remaining:,} tokens remaining — not enough for a full query. Your budget resets on the 1st.",
-                "remaining": remaining,
-                "resets": resets,
-                "tier": tier,
-            },
-        )
+        raise BudgetExhausted({
+            "error": "insufficient_budget",
+            "message": f"You have {remaining:,} tokens remaining — not enough for a full query. Your budget resets on the 1st.",
+            "remaining": remaining,
+            "resets": resets,
+            "tier": tier,
+        })
 
     return {
         "user_id": user_id,

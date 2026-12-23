@@ -6,7 +6,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from api.auth import get_current_user_id
-from policy.token_budget import check_budget_dependency
+from api.deps import check_budget_dependency
 from agent.runner import astream_run
 
 logger = logging.getLogger(__name__)

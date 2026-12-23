@@ -2,7 +2,7 @@
 Per-tool invocation rate limits.
 
 Checks daily and monthly invocation caps from the tool_usage table.
-Raises HTTP 429 when a cap is hit.
+Raises ToolLimitReached (HTTP 429 at the API layer) when a cap is hit.
 """
 
 from __future__ import annotations
@@ -10,36 +10,17 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timezone
 
-from fastapi import HTTPException
-
+from policy.errors import ToolLimitReached
 from policy.tiers import TOOL_LIMITS
+from policy.usage import get_monthly_tool_invocations, get_tool_usage_row
 from db.connection import get_connection
 
 logger = logging.getLogger(__name__)
 
 
-def _get_tool_row(user_id: int, tool_name: str, date: str) -> dict | None:
-    with get_connection() as conn:
-        return conn.execute(
-            "SELECT invocations, tokens_used, last_input_hash, last_result, last_invoked_at "
-            "FROM tool_usage WHERE user_id = %s AND tool_name = %s AND date = %s",
-            (user_id, tool_name, date),
-        ).fetchone()
-
-
-def _get_monthly_invocations(user_id: int, tool_name: str, month: str) -> int:
-    with get_connection() as conn:
-        row = conn.execute(
-            "SELECT COALESCE(SUM(invocations), 0) AS total "
-            "FROM tool_usage WHERE user_id = %s AND tool_name = %s AND month = %s",
-            (user_id, tool_name, month),
-        ).fetchone()
-    return int(row["total"]) if row else 0
-
-
 def check_tool_limits(user_id: int, tool_name: str, tier: str) -> None:
     """
-    Raise HTTP 429 if the user has hit the daily or monthly invocation cap
+    Raise ToolLimitReached if the user has hit the daily or monthly invocation cap
     for the given tool on their current tier.
 
     No-op for tools that have no entry in TOOL_LIMITS.
@@ -57,33 +38,27 @@ def check_tool_limits(user_id: int, tool_name: str, tier: str) -> None:
     date_str = now.strftime("%Y-%m-%d")
     month_str = now.strftime("%Y-%m")
 
-    daily_row = _get_tool_row(user_id, tool_name, date_str)
+    daily_row = get_tool_usage_row(user_id, tool_name, date_str)
     daily_used = daily_row["invocations"] if daily_row else 0
 
     if daily_used >= daily_limit:
-        raise HTTPException(
-            status_code=429,
-            detail={
-                "error": "daily_limit_reached",
-                "message": f"You've reached the daily limit ({daily_limit}) for {tool_name}. Resets tomorrow.",
-                "tool": tool_name,
-                "daily_used": daily_used,
-                "daily_limit": daily_limit,
-            },
-        )
+        raise ToolLimitReached({
+            "error": "daily_limit_reached",
+            "message": f"You've reached the daily limit ({daily_limit}) for {tool_name}. Resets tomorrow.",
+            "tool": tool_name,
+            "daily_used": daily_used,
+            "daily_limit": daily_limit,
+        })
 
-    monthly_used = _get_monthly_invocations(user_id, tool_name, month_str)
+    monthly_used = get_monthly_tool_invocations(user_id, tool_name, month_str)
     if monthly_used >= monthly_limit:
-        raise HTTPException(
-            status_code=429,
-            detail={
-                "error": "monthly_limit_reached",
-                "message": f"You've reached the monthly limit ({monthly_limit}) for {tool_name}. Resets next month.",
-                "tool": tool_name,
-                "monthly_used": monthly_used,
-                "monthly_limit": monthly_limit,
-            },
-        )
+        raise ToolLimitReached({
+            "error": "monthly_limit_reached",
+            "message": f"You've reached the monthly limit ({monthly_limit}) for {tool_name}. Resets next month.",
+            "tool": tool_name,
+            "monthly_used": monthly_used,
+            "monthly_limit": monthly_limit,
+        })
 
 
 def record_tool_invocation(

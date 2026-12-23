@@ -13,7 +13,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from api.auth import get_current_user_id
-from policy.feature_gates import require_feature
+from api.deps import require_feature
 from policy.tiers import Feature
 from services.storage import get_r2_client
 from db.connection import get_connection

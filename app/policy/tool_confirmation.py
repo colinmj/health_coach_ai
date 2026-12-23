@@ -27,9 +27,9 @@ from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from policy.tiers import COOLDOWNS
+from policy.tiers import COOLDOWNS, TOOL_LIMITS
 from policy.tool_limits import record_tool_invocation
-from db.connection import get_connection
+from policy.usage import get_tool_usage_row, get_user_tier, parse_invoked_at
 from db.context import get_request_user_id
 
 logger = logging.getLogger(__name__)
@@ -118,23 +118,9 @@ class ConfirmationRequired(Exception):
 
 # ─── Core check ───────────────────────────────────────────────────────────────
 
-def _get_last_invocation(user_id: int, tool_name: str, date: str) -> dict | None:
-    with get_connection() as conn:
-        return conn.execute(
-            "SELECT invocations, last_input_hash, last_result, last_invoked_at "
-            "FROM tool_usage WHERE user_id = %s AND tool_name = %s AND date = %s",
-            (user_id, tool_name, date),
-        ).fetchone()
-
-
 def _get_daily_limit(user_id: int, tool_name: str) -> int | None:
     """Look up daily limit for user's tier. Returns None if no limit."""
-    with get_connection() as conn:
-        row = conn.execute("SELECT tier FROM users WHERE id = %s", (user_id,)).fetchone()
-    tier = row["tier"] if row else "free"
-    from policy.tiers import TOOL_LIMITS
-    tier_limits = TOOL_LIMITS.get(tool_name, {})
-    limits = tier_limits.get(tier)
+    limits = TOOL_LIMITS.get(tool_name, {}).get(get_user_tier(user_id))
     return limits[0] if limits else None
 
 
@@ -177,20 +163,13 @@ def check_confirmation(tool_name: str, input_hash: str) -> None:
 
     now = datetime.now(timezone.utc)
     date_str = now.strftime("%Y-%m-%d")
-    row = _get_last_invocation(user_id, tool_name, date_str)
+    row = get_tool_usage_row(user_id, tool_name, date_str)
 
     if row is None or row.get("last_invoked_at") is None:
         return  # No prior run today
 
-    # Parse last_invoked_at
-    last_str = row["last_invoked_at"]
-    if isinstance(last_str, str):
-        last_dt = datetime.fromisoformat(last_str.replace("Z", "+00:00"))
-        if last_dt.tzinfo is None:
-            last_dt = last_dt.replace(tzinfo=timezone.utc)
-    elif isinstance(last_str, datetime):
-        last_dt = last_str if last_str.tzinfo else last_str.replace(tzinfo=timezone.utc)
-    else:
+    last_dt = parse_invoked_at(row["last_invoked_at"])
+    if last_dt is None:
         return
 
     # Check cooldown window
