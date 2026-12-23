@@ -192,9 +192,9 @@ class TestOAuthReconnectFlipsAuthType:
             yield db
 
         with patch.dict(os.environ, _TOKEN_ENV), \
-             patch("api.routers.oauth.get_connection") as mock_gc, \
-             patch("api.routers.oauth._verify_state", return_value=user_id), \
-             patch("api.routers.oauth._exchange_tokens", return_value=fake_tokens), \
+             patch("integrations.oauth.get_connection") as mock_gc, \
+             patch("integrations.oauth.verify_state", return_value=user_id), \
+             patch("integrations.oauth.exchange_tokens", return_value=fake_tokens), \
              patch.object(db, "commit"):
             mock_gc.side_effect = _get_conn
 
@@ -420,9 +420,9 @@ class TestOAuthCallbackStoresExternalUserId:
         # Patch commit to a no-op so the INSERT stays in the test transaction
         # (allowing ROLLBACK TO SAVEPOINT in the fixture to undo it cleanly).
         with patch.dict(os.environ, _TOKEN_ENV), \
-             patch("api.routers.oauth.get_connection") as mock_gc, \
-             patch("api.routers.oauth._verify_state", return_value=user_id), \
-             patch("api.routers.oauth._exchange_tokens", return_value=fake_tokens), \
+             patch("integrations.oauth.get_connection") as mock_gc, \
+             patch("integrations.oauth.verify_state", return_value=user_id), \
+             patch("integrations.oauth.exchange_tokens", return_value=fake_tokens), \
              patch.object(db, "commit"):
             mock_gc.side_effect = _get_conn
 
