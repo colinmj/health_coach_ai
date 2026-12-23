@@ -3,9 +3,11 @@ import logging
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, field_validator
 
+from agent import sessions
 from api.auth import get_current_user_id
 from db.context import set_current_user_id
 from agent.subagents.workout_builder import agent as workout_builder_agent
@@ -30,6 +32,12 @@ async def workout_builder_stream(
     request: WorkoutBuilderRequest,
     user_id: int = Depends(get_current_user_id),
 ) -> StreamingResponse:
+    # Checked before streaming starts (a 404 is impossible once the stream begins).
+    if request.session_id is not None and not await run_in_threadpool(
+        sessions.session_belongs_to, user_id, request.session_id
+    ):
+        raise HTTPException(status_code=404, detail="Session not found")
+
     async def generate():
         try:
             async for event in workout_builder_agent.astream_run(

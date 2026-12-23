@@ -3,6 +3,10 @@
 Each session is a conversation thread. Messages are stored as JSON-serialized
 LangChain message dicts so they can be round-tripped through messages_from_dict
 and fed back into create_react_agent as full history.
+
+Tenant isolation: every function that reads or writes a session's messages takes the
+caller's user_id and checks the session belongs to them. Session ids come from the
+client, so a bare session_id must never be trusted.
 """
 
 import json
@@ -11,6 +15,23 @@ from psycopg import sql
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage, messages_from_dict, messages_to_dict
 
 from db.connection import get_connection
+
+
+class SessionNotFound(Exception):
+    """The session doesn't exist, or belongs to another user. Callers should treat
+    both the same (404), so they can't be used to probe for other users' sessions."""
+
+
+def session_belongs_to(user_id: int, session_id: int) -> bool:
+    with get_connection() as conn:
+        return _owns(conn, user_id, session_id)
+
+
+def _owns(conn, user_id: int, session_id: int) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM sessions WHERE id = %s AND user_id = %s",
+        (session_id, user_id),
+    ).fetchone() is not None
 
 
 def create_session(user_id: int, title: str, session_type: str = "chat") -> int:
@@ -65,17 +86,26 @@ def _strip_thinking(messages: list) -> list:
 _HISTORY_MESSAGE_LIMIT = 60  # ~15 ReAct turns (human + AI-plan + tool-result + AI-response per turn)
 
 
-def load_messages(session_id: int) -> list:
+def load_messages(session_id: int, *, user_id: int) -> list:
     """Return recent messages for a session as LangChain message objects, ordered oldest-first.
+
+    Raises SessionNotFound unless the session belongs to user_id.
 
     Caps at _HISTORY_MESSAGE_LIMIT to prevent input-token bloat on long sessions.
     Tool message content is further truncated by _compress_history, and thinking blocks
     are removed by _strip_thinking.
     """
     with get_connection() as conn:
+        if not _owns(conn, user_id, session_id):
+            raise SessionNotFound(session_id)
         rows = conn.execute(
-            "SELECT content FROM messages WHERE session_id = %s ORDER BY id DESC LIMIT %s",
-            (session_id, _HISTORY_MESSAGE_LIMIT),
+            """
+            SELECT m.content FROM messages m
+            JOIN sessions s ON s.id = m.session_id
+            WHERE m.session_id = %s AND s.user_id = %s
+            ORDER BY m.id DESC LIMIT %s
+            """,
+            (session_id, user_id, _HISTORY_MESSAGE_LIMIT),
         ).fetchall()
     if not rows:
         return []
@@ -94,10 +124,12 @@ def load_messages(session_id: int) -> list:
     return _compress_history(_strip_thinking(messages))
 
 
-def append_messages(session_id: int, new_messages: list) -> None:
-    """Persist a list of new LangChain message objects to the messages table."""
+def append_messages(session_id: int, new_messages: list, *, user_id: int) -> None:
+    """Persist new LangChain message objects. Raises SessionNotFound unless the session is user_id's."""
     dicts = messages_to_dict(new_messages)
     with get_connection() as conn:
+        if not _owns(conn, user_id, session_id):
+            raise SessionNotFound(session_id)
         for d in dicts:
             role = d["type"]  # human | ai | tool
             tool_name = d.get("data", {}).get("name") if role == "tool" else None
@@ -108,13 +140,15 @@ def append_messages(session_id: int, new_messages: list) -> None:
             )
 
 
-def save_summary(session_id: int, summary: str) -> None:
-    """Save or update the summary for a session."""
+def save_summary(session_id: int, summary: str, *, user_id: int) -> None:
+    """Save or update the summary for a session. Raises SessionNotFound unless it's user_id's."""
     with get_connection() as conn:
-        conn.execute(
-            "UPDATE sessions SET summary = %s, updated_at = NOW() WHERE id = %s",
-            (summary, session_id),
+        result = conn.execute(
+            "UPDATE sessions SET summary = %s, updated_at = NOW() WHERE id = %s AND user_id = %s",
+            (summary, session_id, user_id),
         )
+        if result.rowcount == 0:
+            raise SessionNotFound(session_id)
 
 
 def get_recent_context(user_id: int, exclude_session_id: int | None = None) -> str:
@@ -136,10 +170,13 @@ def get_recent_context(user_id: int, exclude_session_id: int | None = None) -> s
             return ""
 
         rows = conn.execute(
-            "SELECT role, content FROM messages "
-            "WHERE session_id = %s AND role IN ('human', 'ai') "
-            "ORDER BY id DESC LIMIT 16",
-            (session["id"],),
+            """
+            SELECT m.role, m.content FROM messages m
+            JOIN sessions s ON s.id = m.session_id
+            WHERE m.session_id = %s AND s.user_id = %s AND m.role IN ('human', 'ai')
+            ORDER BY m.id DESC LIMIT 16
+            """,
+            (session["id"], user_id),
         ).fetchall()
 
     if not rows:
@@ -251,21 +288,18 @@ def _message_text(content_json: str) -> str:
 def get_session_messages(user_id: int, session_id: int) -> list[dict] | None:
     """Human/AI messages of a session as [{role, text}], or None if the session isn't the user's."""
     with get_connection() as conn:
-        session = conn.execute(
-            "SELECT id FROM sessions WHERE id = %s AND user_id = %s",
-            (session_id, user_id),
-        ).fetchone()
-        if not session:
+        if not _owns(conn, user_id, session_id):
             return None
 
         rows = conn.execute(
             """
-            SELECT role, content
-            FROM messages
-            WHERE session_id = %s AND role IN ('human', 'ai')
-            ORDER BY id
+            SELECT m.role, m.content
+            FROM messages m
+            JOIN sessions s ON s.id = m.session_id
+            WHERE m.session_id = %s AND s.user_id = %s AND m.role IN ('human', 'ai')
+            ORDER BY m.id
             """,
-            (session_id,),
+            (session_id, user_id),
         ).fetchall()
 
     messages = []

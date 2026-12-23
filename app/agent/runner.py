@@ -31,6 +31,7 @@ def run(query: str, session_id: int | None = None) -> tuple[str, int]:
 
     If session_id is None, a new session is created.
     Returns (response_text, session_id).
+    Raises sessions.SessionNotFound if session_id isn't the current user's.
     """
     today = datetime.date.today().isoformat()
     user_id = get_request_user_id()
@@ -39,7 +40,7 @@ def run(query: str, session_id: int | None = None) -> tuple[str, int]:
         session_id = sessions.create_session(user_id, query)
         history = []
     else:
-        history = sessions.load_messages(session_id)
+        history = sessions.load_messages(session_id, user_id=user_id)  # checks ownership
 
     source_map = build_source_map(user_id)
     context = build_context_block(user_id, current_session_id=session_id, source_map=source_map)
@@ -55,7 +56,7 @@ def run(query: str, session_id: int | None = None) -> tuple[str, int]:
     result = agent.invoke({"messages": input_messages}, config={"recursion_limit": 10})
 
     new_messages = result["messages"][len(history):]
-    sessions.append_messages(session_id, new_messages)
+    sessions.append_messages(session_id, new_messages, user_id=user_id)
 
     response = result["messages"][-1].content
     if isinstance(response, list):
@@ -80,6 +81,8 @@ async def astream_run(
       {"type": "tool_start", "name": "<tool_name>"}  — tool is about to be called
       {"type": "token",      "text": "..."}           — AI response text token
       {"type": "done",       "session_id": <int>}     — stream finished, messages persisted
+      {"type": "error",      "error": "..."}          — e.g. session_id isn't this user's
+                                                       (then nothing else is yielded)
     """
     today = datetime.date.today().isoformat()
     if user_id is None:
@@ -91,7 +94,12 @@ async def astream_run(
         session_id = sessions.create_session(user_id, query)
         history = []
     else:
-        history = sessions.load_messages(session_id)
+        try:
+            history = sessions.load_messages(session_id, user_id=user_id)  # checks ownership
+        except sessions.SessionNotFound:
+            logger.warning("astream_run: user %s requested session %s they don't own", user_id, session_id)
+            yield {"type": "error", "error": "Session not found"}
+            return
 
     source_map = build_source_map(user_id)
     context = build_context_block(user_id, current_session_id=session_id, source_map=source_map)
@@ -175,7 +183,7 @@ async def astream_run(
 
     if final_state and isinstance(final_state, dict):
         new_messages = final_state["messages"][len(history):]
-        sessions.append_messages(session_id, new_messages)
+        sessions.append_messages(session_id, new_messages, user_id=user_id)
 
         try:
             human_msg = next(

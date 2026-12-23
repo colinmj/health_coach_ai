@@ -67,7 +67,7 @@ def test_load_messages_strips_thinking(db):
         "INSERT INTO sessions (user_id, title) VALUES (%s, 't') RETURNING id", (user_id,)
     ).fetchone()["id"]
     tool_use = {"type": "tool_use", "id": "t1", "name": "f", "input": {}}
-    sessions.append_messages(session_id, [
+    sessions.append_messages(session_id, user_id=user_id, new_messages=[
         HumanMessage("hi"),
         AIMessage(content=[_THINKING, tool_use], tool_calls=[{"name": "f", "args": {}, "id": "t1"}]),
         ToolMessage("result", tool_call_id="t1"),
@@ -75,7 +75,7 @@ def test_load_messages_strips_thinking(db):
         AIMessage(content=[_THINKING]),
     ])
 
-    loaded = sessions.load_messages(session_id)
+    loaded = sessions.load_messages(session_id, user_id=user_id)
 
     assert [m.type for m in loaded] == ["human", "ai", "tool", "ai"]
     assert loaded[1].content == [tool_use]

@@ -249,7 +249,8 @@ async def astream_run(
       {"type": "tool_start", "name": "<tool_name>"}  — tool is about to be called
       {"type": "token",      "text": "..."}           — AI response text token
       {"type": "done",       "session_id": <int>}     — stream finished
-      {"type": "error",      "error": "..."}          — unhandled exception
+      {"type": "error",      "error": "..."}          — unhandled exception, or a session_id
+                                                       that isn't this user's (then no "done")
     """
     today = datetime.date.today().isoformat()
 
@@ -261,7 +262,12 @@ async def astream_run(
             session_id = sessions.create_session(user_id, query, session_type="workout_builder")
             history = []
         else:
-            history = sessions.load_messages(session_id)
+            try:
+                history = sessions.load_messages(session_id, user_id=user_id)  # checks ownership
+            except sessions.SessionNotFound:
+                logger.warning("workout builder: user %s requested session %s they don't own", user_id, session_id)
+                yield {"type": "error", "error": "Session not found"}
+                return
 
         prompt = WORKOUT_BUILDER_SYSTEM_PROMPT.format(today=today)
 
@@ -303,7 +309,7 @@ async def astream_run(
 
         if final_state and isinstance(final_state, dict):
             new_messages = final_state["messages"][len(history):]
-            sessions.append_messages(session_id, new_messages)
+            sessions.append_messages(session_id, new_messages, user_id=user_id)
 
     except Exception as exc:
         logger.exception("Workout builder stream error")
