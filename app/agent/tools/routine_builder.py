@@ -5,7 +5,7 @@ from langchain_core.tools import tool
 from clients.hevy import HevyClient
 from db.schema import get_connection, get_request_user_id
 from sync.utils import get_integration_tokens
-from agent.tools.workout_builder import _build_hevy_exercise
+from agent.subagents.workout_builder.tools import _build_hevy_exercise
 
 
 @tool

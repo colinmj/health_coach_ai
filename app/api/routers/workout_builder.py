@@ -8,8 +8,8 @@ from pydantic import BaseModel, field_validator
 
 from api.auth import get_current_user_id
 from db.schema import get_connection, set_current_user_id
-from agent import workout_builder as workout_builder_agent
-from agent.tools.workout_builder import (
+from agent.subagents.workout_builder import agent as workout_builder_agent
+from agent.subagents.workout_builder.tools import (
     _db_create_training_block,
     _execute_hevy_sync,
     _execute_session_sync,
