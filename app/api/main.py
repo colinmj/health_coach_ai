@@ -9,10 +9,13 @@ from api.routers import workout_builder as workout_builder_router
 from api.routers import manual_workout as manual_workout_router
 from api.routers import progress_photos as progress_photos_router
 from api.routers import workouts as workouts_router
+from api.routers import hevy_webhook as hevy_webhook_router
 
 load_dotenv()
 
-app = FastAPI(title="Health Coach AI")
+# redirect_slashes=False: Hevy won't follow 307 redirects, so a trailing-slash
+# request must not be redirected — it should just match (or 404).
+app = FastAPI(title="Health Coach AI", redirect_slashes=False)
 
 app.add_middleware(
     CORSMiddleware,
@@ -37,6 +40,7 @@ app.include_router(workout_builder_router.router)
 app.include_router(manual_workout_router.router)
 app.include_router(progress_photos_router.router)
 app.include_router(workouts_router.router)
+app.include_router(hevy_webhook_router.router)
 
 
 @app.get("/health")

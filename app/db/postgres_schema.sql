@@ -119,6 +119,13 @@ ALTER TABLE user_integrations ADD COLUMN IF NOT EXISTS needs_reauth BOOLEAN NOT 
 CREATE INDEX IF NOT EXISTS idx_user_integrations_source_ext_user
     ON user_integrations (source, external_user_id);
 
+CREATE TABLE IF NOT EXISTS processed_webhooks (
+    workout_id    TEXT        NOT NULL,
+    event_type    TEXT        NOT NULL,
+    processed_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (workout_id, event_type)
+);
+
 CREATE TABLE IF NOT EXISTS user_data_imports (
     id         SERIAL      PRIMARY KEY,
     user_id    INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,

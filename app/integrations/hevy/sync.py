@@ -107,28 +107,20 @@ def tag_performance(
 
 def _upsert_workout(conn: psycopg.Connection[dict[str, Any]], workout: dict, user_id: int) -> int:
     hevy_id = workout["id"]
-    row = conn.execute(
-        "SELECT id FROM hevy_workouts WHERE hevy_id = %s AND user_id = %s",
-        (hevy_id, user_id),
-    ).fetchone()
-
-    if row:
-        conn.execute(
-            "UPDATE hevy_workouts SET title=%s, start_time=%s, end_time=%s WHERE id=%s",
-            (workout.get("title"), workout.get("start_time"), workout.get("end_time"), row["id"]),
-        )
-        return row["id"]
-
-    inserted = conn.execute(
+    result = conn.execute(
         """
         INSERT INTO hevy_workouts (user_id, hevy_id, title, start_time, end_time)
         VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT (user_id, hevy_id) DO UPDATE
+            SET title      = EXCLUDED.title,
+                start_time = EXCLUDED.start_time,
+                end_time   = EXCLUDED.end_time
         RETURNING id
         """,
         (user_id, hevy_id, workout.get("title"), workout.get("start_time"), workout.get("end_time")),
     ).fetchone()
-    assert inserted is not None
-    return inserted["id"]
+    assert result is not None
+    return result["id"]
 
 
 def _insert_exercises_and_sets(
@@ -186,6 +178,18 @@ def _insert_exercises_and_sets(
                     perf,
                 ),
             )
+
+
+# ---------------------------------------------------------------------------
+# Single-workout helper (used by webhook handler)
+# ---------------------------------------------------------------------------
+
+def upsert_single_workout(user_id: int, workout: dict) -> None:
+    """Upsert one workout and its exercises/sets in a single transaction."""
+    with get_connection() as conn:
+        db_id = _upsert_workout(conn, workout, user_id)
+        _insert_exercises_and_sets(conn, db_id, workout, user_id)
+        conn.commit()
 
 
 # ---------------------------------------------------------------------------

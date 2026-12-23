@@ -80,6 +80,8 @@ def db():
         "agent.sessions",
         "db.queries.metrics",
         "integrations.hevy.client",
+        "integrations.hevy.sync",
+        "integrations.hevy.webhook",
     ]
     with ExitStack() as stack:
         for mod in _modules:

@@ -84,6 +84,11 @@ class HevyClient:
             raise ValueError(f"Unexpected Hevy create-workout response: {resp.text[:500]}")
         return created
 
+    def get_workout(self, workout_id: str) -> dict:
+        """Fetch a single workout by ID."""
+        resp = self._request("GET", f"/v1/workouts/{workout_id}")
+        return resp.json().get("workout", {})
+
     def get_routines(self) -> list[dict]:
         """Return all routines for this account, paginated."""
         routines: list[dict] = []
