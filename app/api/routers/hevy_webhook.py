@@ -51,7 +51,7 @@ async def hevy_webhook(request: Request, background_tasks: BackgroundTasks) -> R
         return Response(status_code=200)
 
     if event_type == "workout.created":
-        async def _run() -> None:
+        def _run() -> None:
             try:
                 handle_workout_created(hevy_user_id, workout_id)
             except Exception:

@@ -191,7 +191,7 @@ class TestUnknownEventType:
 
 
 # ---------------------------------------------------------------------------
-# 6. Handler raises → still 200
+# 6. Handler raises → still 200; claim row deleted so retry can succeed
 # ---------------------------------------------------------------------------
 
 class TestHandlerRaises:
@@ -205,6 +205,43 @@ class TestHandlerRaises:
             resp = _post(client, _workout_payload(workout_id="wh-err"))
 
         assert resp.status_code == 200
+
+    def test_exception_after_claim_deletes_claim_row(self, web):
+        """If processing fails after claiming, the claim is removed so a retry can proceed."""
+        client, db = web
+
+        with patch(
+            "integrations.hevy.webhook.upsert_single_workout",
+            side_effect=RuntimeError("transient failure"),
+        ):
+            _post(client, _workout_payload(workout_id="wh-retry"))
+
+        row = db.execute(
+            "SELECT workout_id FROM processed_webhooks "
+            "WHERE workout_id = 'wh-retry' AND event_type = 'workout.created'"
+        ).fetchone()
+        assert row is None
+
+    def test_second_delivery_succeeds_after_failed_first(self, web):
+        """After the claim is released, a duplicate delivery processes the workout."""
+        client, db = web
+        user_id = db._test_ids["user_id"]
+
+        with patch(
+            "integrations.hevy.webhook.upsert_single_workout",
+            side_effect=RuntimeError("first attempt fails"),
+        ):
+            _post(client, _workout_payload(workout_id="wh-retry2"))
+
+        # Second delivery — upsert now works normally (mock is gone)
+        _post(client, _workout_payload(workout_id="wh-retry2"))
+
+        row = db.execute(
+            "SELECT title FROM hevy_workouts WHERE user_id = %s AND hevy_id = 'wh-retry2'",
+            (user_id,),
+        ).fetchone()
+        assert row is not None
+        assert row["title"] == "Webhook Workout"
 
 
 # ---------------------------------------------------------------------------
