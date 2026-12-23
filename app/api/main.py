@@ -10,6 +10,7 @@ from api.routers import manual_workout as manual_workout_router
 from api.routers import progress_photos as progress_photos_router
 from api.routers import workouts as workouts_router
 from api.routers import hevy_webhook as hevy_webhook_router
+from api.routers import form_analysis as form_analysis_router
 
 load_dotenv()
 
@@ -41,6 +42,7 @@ app.include_router(manual_workout_router.router)
 app.include_router(progress_photos_router.router)
 app.include_router(workouts_router.router)
 app.include_router(hevy_webhook_router.router)
+app.include_router(form_analysis_router.router)
 
 
 @app.get("/health")

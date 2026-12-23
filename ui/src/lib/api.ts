@@ -191,7 +191,7 @@ export async function uploadLiftingVideo(exerciseName: string, file: File): Prom
   const form = new FormData()
   form.append('exercise_name', exerciseName)
   form.append('file', file)
-  const res = await apiFetch(`${BASE}/sync/upload-video`, { method: 'POST', body: form })
+  const res = await apiFetch(`${BASE}/form-analysis/upload`, { method: 'POST', body: form })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     throw new Error(err.detail ?? 'Analysis failed')
@@ -200,7 +200,7 @@ export async function uploadLiftingVideo(exerciseName: string, file: File): Prom
 }
 
 export async function getFormAnalyses(): Promise<FormAnalysis[]> {
-  const res = await apiFetch(`${BASE}/sync/form-analyses`)
+  const res = await apiFetch(`${BASE}/form-analysis/`)
   if (!res.ok) throw new Error('Failed to fetch form analyses')
   return res.json()
 }
