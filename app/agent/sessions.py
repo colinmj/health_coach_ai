@@ -7,6 +7,7 @@ and fed back into create_react_agent as full history.
 
 import json
 
+from psycopg import sql
 from langchain_core.messages import messages_to_dict, messages_from_dict, HumanMessage, ToolMessage
 
 from db.connection import get_connection
@@ -150,3 +151,104 @@ def get_recent_context(user_id: int, exclude_session_id: int | None = None) -> s
     if len(lines) == 1:
         return ""
     return "\n".join(lines)
+
+
+# ─── Session management (used by the /sessions API) ───────────────────────────
+
+_SESSION_COLUMNS = "id, title, summary, pinned, created_at, updated_at"
+_UPDATABLE_SESSION_FIELDS = ("title", "pinned")
+
+
+def list_sessions(user_id: int) -> list[dict]:
+    """The user's chat sessions, pinned first, then most recently updated."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT {_SESSION_COLUMNS}
+            FROM sessions
+            WHERE user_id = %s AND session_type = 'chat'
+            ORDER BY pinned DESC, updated_at DESC
+            """,
+            (user_id,),
+        ).fetchall()
+    return list(rows)
+
+
+def update_session(user_id: int, session_id: int, updates: dict) -> dict | None:
+    """Apply title/pinned updates; None values are ignored (so pinned=False still unpins).
+
+    Raises ValueError if nothing updatable was given. Returns the updated row,
+    or None if the session doesn't exist for this user.
+    """
+    fields = {k: updates[k] for k in _UPDATABLE_SESSION_FIELDS if updates.get(k) is not None}
+    if not fields:
+        raise ValueError("No updatable fields provided")
+
+    set_clause = sql.SQL(", ").join(
+        sql.SQL("{} = %s").format(sql.Identifier(col)) for col in fields
+    )
+    query = sql.SQL(
+        "UPDATE sessions SET {set_clause}, updated_at = NOW() "
+        "WHERE id = %s AND user_id = %s "
+        "RETURNING " + _SESSION_COLUMNS
+    ).format(set_clause=set_clause)
+
+    with get_connection() as conn:
+        row = conn.execute(query, [*fields.values(), session_id, user_id]).fetchone()
+        if not row:
+            return None
+        conn.commit()
+    return dict(row)
+
+
+def delete_session(user_id: int, session_id: int) -> bool:
+    """Delete a session (messages cascade). Returns False if it doesn't exist for this user."""
+    with get_connection() as conn:
+        row = conn.execute(
+            "DELETE FROM sessions WHERE id = %s AND user_id = %s RETURNING id",
+            (session_id, user_id),
+        ).fetchone()
+        if not row:
+            return False
+        conn.commit()
+    return True
+
+
+def _message_text(content_json: str) -> str:
+    """Plain text of a stored message: joins text blocks, drops tool_use/thinking blocks."""
+    raw = json.loads(content_json).get("data", {}).get("content", "")
+    if isinstance(raw, list):
+        return " ".join(
+            block.get("text", "")
+            for block in raw
+            if isinstance(block, dict) and block.get("type") == "text"
+        ).strip()
+    return (raw or "").strip()
+
+
+def get_session_messages(user_id: int, session_id: int) -> list[dict] | None:
+    """Human/AI messages of a session as [{role, text}], or None if the session isn't the user's."""
+    with get_connection() as conn:
+        session = conn.execute(
+            "SELECT id FROM sessions WHERE id = %s AND user_id = %s",
+            (session_id, user_id),
+        ).fetchone()
+        if not session:
+            return None
+
+        rows = conn.execute(
+            """
+            SELECT role, content
+            FROM messages
+            WHERE session_id = %s AND role IN ('human', 'ai')
+            ORDER BY id
+            """,
+            (session_id,),
+        ).fetchall()
+
+    messages = []
+    for row in rows:
+        text = _message_text(row["content"])
+        if text:
+            messages.append({"role": row["role"], "text": text})
+    return messages
