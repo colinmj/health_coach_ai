@@ -33,7 +33,7 @@ def get_form_progression(user_id: int, exercise_name: str) -> list[dict]:
     exercise_name must match the slug stored in form_analyses (e.g. "deadlift",
     "barbell_squat", "bench_press").
     """
-    sql = """
+    sql = r"""
         WITH exercise_name_map AS (
             -- Normalise hevy exercise titles to slug form for matching
             -- e.g. "Deadlift (Barbell)" -> "deadlift", "Barbell Squat" -> "barbell_squat"
@@ -206,7 +206,7 @@ def get_form_vs_strength(user_id: int, exercise_name: str) -> list[dict]:
     """
     # Fix: session_count via COUNT DISTINCT OVER is tricky — use a simpler approach
     # Replace the query above with a cleaner version using two CTEs
-    sql = """
+    sql = r"""
         WITH exercise_name_map AS (
             SELECT
                 e.id            AS exercise_id,

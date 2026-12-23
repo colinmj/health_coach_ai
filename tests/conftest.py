@@ -59,7 +59,7 @@ def db():
         yield conn
 
     # Patch every module that imported get_connection directly at import time.
-    # Patching only db.schema won't affect those modules — they hold their own
+    # Patching only db.connection won't affect those modules — they hold their own
     # reference to the original function and would create real connections that
     # block on the TRUNCATE's AccessExclusiveLock.
     _modules = [

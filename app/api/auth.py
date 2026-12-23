@@ -101,7 +101,7 @@ def get_current_user_id(
     """Verify a Clerk session JWT and return the local integer user_id.
 
     On first sign-in, provisions a new users row automatically.
-    Also sets the db.schema ContextVar so agent tools can resolve the user.
+    Also sets the db.context ContextVar so agent tools can resolve the user.
     """
     credentials_exc = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,

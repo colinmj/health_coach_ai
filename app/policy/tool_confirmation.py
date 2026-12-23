@@ -6,7 +6,7 @@ within its cooldown window, we surface the cached result and ask the user to con
 before re-running.
 
 Usage inside a LangChain tool:
-    from api.tool_confirmation import check_confirmation, record_invocation, ConfirmationRequired
+    from policy.tool_confirmation import check_confirmation, record_invocation, ConfirmationRequired
 
     @tool
     def analyze_correlation(rows_json: str) -> str:
