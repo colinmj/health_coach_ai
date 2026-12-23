@@ -78,6 +78,7 @@ def db():
         "agent.tools._config",
         "agent.sessions",
         "db.queries.metrics",
+        "integrations.hevy.client",
     ]
     with ExitStack() as stack:
         for mod in _modules:

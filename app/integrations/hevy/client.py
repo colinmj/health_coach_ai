@@ -133,9 +133,11 @@ class HevyClient:
         self._client.close()
 
 
-def _needs_refresh(token_expires_at: datetime | None) -> bool:
+def _needs_refresh(token_expires_at: "datetime | str | None") -> bool:
     if not token_expires_at:
         return False
+    if isinstance(token_expires_at, str):
+        token_expires_at = datetime.fromisoformat(token_expires_at)
     if token_expires_at.tzinfo is None:
         token_expires_at = token_expires_at.replace(tzinfo=timezone.utc)
     return (token_expires_at - datetime.now(timezone.utc)).total_seconds() < 300
