@@ -15,6 +15,8 @@ import { useThemeStore } from '@/stores/themeStore'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { HeightInput } from '@/components/profile/HeightInput'
+import { DateOfBirthPicker } from '@/components/profile/DateOfBirthPicker'
 import { cn } from '@/lib/utils'
 import { ExternalLink, Loader2, Trash2, Check } from 'lucide-react'
 import type { SyncIntegration } from '@/types'
@@ -180,11 +182,10 @@ function ProfileTab() {
 
         <div className="space-y-1.5">
           <Label htmlFor="dob">Date of birth</Label>
-          <Input
+          <DateOfBirthPicker
             id="dob"
-            type="date"
             value={field('date_of_birth')}
-            onChange={(e) => set('date_of_birth', e.target.value)}
+            onChange={(v) => set('date_of_birth', v)}
           />
         </div>
 
@@ -203,16 +204,12 @@ function ProfileTab() {
           </select>
         </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="height">Height (cm)</Label>
-          <Input
-            id="height"
-            type="number"
-            value={field('height_cm')}
-            onChange={(e) => set('height_cm', e.target.value)}
-            placeholder="e.g. 178"
-          />
-        </div>
+        <HeightInput
+          id="height"
+          valueCm={field('height_cm')}
+          units={field('units') || 'metric'}
+          onChange={(cm) => set('height_cm', cm)}
+        />
 
         <div className="space-y-1.5">
           <Label htmlFor="units">Units</Label>

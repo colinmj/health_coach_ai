@@ -47,7 +47,7 @@ pip install -r requirements.txt
 cp .env.example .env   # fill in API keys and DATABASE_URL
 
 # 3. Init database schema
-python -c "from db.schema import init_db; init_db()"
+python -c "from db.connection import init_db; init_db()"
 
 # 4. Frontend
 cd ui && npm install

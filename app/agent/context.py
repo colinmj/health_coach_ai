@@ -35,6 +35,10 @@ def _format_goals_lines(goals: list, compliance_map: dict, soon: datetime.date) 
         lines.append(f"### Goal ({goal_label}, status={g['status']})")
         if g.get("target_date"):
             lines.append(f"  Target date: {g['target_date']}")
+        if g.get("domains"):
+            lines.append(f"  Domains: {', '.join(g['domains'])}")
+        if not g.get("actions"):
+            lines.append(f"  Monitoring only (no actions): {g['goal_text']}")
         for a in g.get("actions", []):
             comp = compliance_map.get(a["id"])
             if comp:

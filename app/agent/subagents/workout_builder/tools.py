@@ -10,10 +10,9 @@ from datetime import date, datetime, timedelta, timezone
 
 from langchain_core.tools import tool
 
-from integrations.hevy.client import HevyClient
+from integrations.hevy.client import get_hevy_client
 from db.connection import get_connection
 from db.context import get_request_user_id
-from integrations.utils import get_integration_tokens
 
 _VALID_GOAL_TYPES = {"cut", "bulk", "recomp", "strength", "athletic"}
 _VALID_PROGRAM_TYPES = {"hevy", "manual"}
@@ -182,9 +181,7 @@ def _execute_hevy_sync(user_id: int, program_id: str) -> dict:
     program_name = row["name"]
     blocks = row["blocks"] if isinstance(row["blocks"], list) else json.loads(row["blocks"])
 
-    api_key, _ = get_integration_tokens(user_id, "hevy")
-
-    with HevyClient(api_key) as client:
+    with get_hevy_client(user_id) as client:
         existing_titles = {r.get("title", "") for r in client.get_routines()}
         folder = client.create_routine_folder(program_name)
         folder_id = folder.get("id") or folder.get("folder_id")
@@ -268,9 +265,7 @@ def _execute_session_sync(user_id: int, program_id: str, block_index: int, sessi
     day_label = session.get("day_label", f"Day {session_index + 1}")
     routine_title = f"{program_name} — {block_name} — {day_label}"
 
-    api_key, _ = get_integration_tokens(user_id, "hevy")
-
-    with HevyClient(api_key) as client:
+    with get_hevy_client(user_id) as client:
         existing_titles = {r.get("title", "") for r in client.get_routines()}
         if routine_title in existing_titles:
             return {"routine_title": routine_title, "created": False, "skipped": True}

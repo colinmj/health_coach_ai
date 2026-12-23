@@ -20,6 +20,8 @@ def get_profile(user_id: int = Depends(get_current_user_id)) -> dict:
 
 
 _VALID_TRAINING_IQ = {"beginner", "novice", "intermediate", "advanced", "elite"}
+_MIN_HEIGHT_CM = 100.0
+_MAX_HEIGHT_CM = 250.0
 
 
 class ProfileUpdate(BaseModel):
@@ -37,6 +39,18 @@ class ProfileUpdate(BaseModel):
     def validate_training_iq(cls, v: str | None) -> str | None:
         if v is not None and v not in _VALID_TRAINING_IQ:
             raise ValueError(f"training_iq must be one of {sorted(_VALID_TRAINING_IQ)}")
+        return v
+
+    @field_validator("height_cm")
+    @classmethod
+    def validate_height_cm(cls, v: float | None) -> float | None:
+        # Height is always stored in cm; the UI converts ft/in. A value under 100 is
+        # almost certainly inches sent as cm, which is how bad data got in before.
+        if v is not None and not (_MIN_HEIGHT_CM <= v <= _MAX_HEIGHT_CM):
+            raise ValueError(
+                f"height_cm must be between {_MIN_HEIGHT_CM:g} and {_MAX_HEIGHT_CM:g} cm "
+                "(convert feet/inches to cm before sending)"
+            )
         return v
 
 

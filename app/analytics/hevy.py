@@ -127,3 +127,22 @@ def get_exercise_template_ids(user_id: int) -> list[dict]:
     with get_connection() as conn:
         rows = conn.execute(sql, (user_id,)).fetchall()
     return [dict(row) for row in rows]
+
+
+def get_recent_1rm_sessions(
+    user_id: int,
+    exercise_template_id: str,
+    n: int = 8,
+) -> list[dict]:
+    """Last N sessions for a specific exercise, in chronological order (oldest first)."""
+    sql = """
+        SELECT workout_date, exercise_title, session_best_1rm_kg,
+               best_set_weight_kg, best_set_reps
+        FROM v_workout_1rm
+        WHERE user_id = %s AND exercise_template_id = %s
+        ORDER BY workout_date DESC
+        LIMIT %s
+    """
+    with get_connection() as conn:
+        rows = conn.execute(sql, (user_id, exercise_template_id, max(1, n))).fetchall()
+    return [dict(row) for row in reversed(rows)]

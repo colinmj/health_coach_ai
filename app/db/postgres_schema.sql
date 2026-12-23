@@ -113,6 +113,11 @@ CREATE TABLE IF NOT EXISTS user_integrations (
     UNIQUE (user_id, source)
 );
 
+-- Migrate: external user ID for webhook mapping
+ALTER TABLE user_integrations ADD COLUMN IF NOT EXISTS external_user_id TEXT;
+CREATE INDEX IF NOT EXISTS idx_user_integrations_source_ext_user
+    ON user_integrations (source, external_user_id);
+
 CREATE TABLE IF NOT EXISTS user_data_imports (
     id         SERIAL      PRIMARY KEY,
     user_id    INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,

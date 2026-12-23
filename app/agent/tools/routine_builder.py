@@ -2,10 +2,9 @@ import json
 
 from langchain_core.tools import tool
 
-from integrations.hevy.client import HevyClient
+from integrations.hevy.client import get_hevy_client
 from db.connection import get_connection
 from db.context import get_request_user_id
-from integrations.utils import get_integration_tokens
 from agent.subagents.workout_builder.tools import _build_hevy_exercise
 
 
@@ -16,8 +15,7 @@ def get_hevy_routines() -> str:
     routines they have set up. Returns a JSON list of routines with their title, notes, and
     exercises (name, sets, reps, rest)."""
     user_id = get_request_user_id()
-    api_key, _ = get_integration_tokens(user_id, "hevy")
-    with HevyClient(api_key) as client:
+    with get_hevy_client(user_id) as client:
         routines = client.get_routines()
 
     simplified = []
@@ -98,8 +96,7 @@ def create_hevy_routine(
 
     hevy_exercises = [_build_hevy_exercise(ex) for ex in exercises]
 
-    api_key, _ = get_integration_tokens(user_id, "hevy")
-    with HevyClient(api_key) as client:
+    with get_hevy_client(user_id) as client:
         result = client.create_routine(title, notes=notes, exercises=hevy_exercises)
 
     routine_id = None

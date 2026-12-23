@@ -79,7 +79,7 @@ export function GoalDetailPage() {
             </div>
 
             {goal.actions.length === 0 && (
-              <p className="text-sm text-muted-foreground">No actions defined yet.</p>
+              <p className="text-sm text-muted-foreground">Monitoring only. Donnie tracks this goal without specific actions.</p>
             )}
 
             {goal.actions.length > 0 && (

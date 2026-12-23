@@ -22,24 +22,15 @@ from features.workout_logging.hevy_manual import (
 )
 from integrations.hevy.templates import ensure_templates, search_templates
 from features.workout_logging.manual import parse_workout_input
-from integrations.utils import get_integration_tokens
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/workouts", tags=["workouts"])
 
 
-def _hevy_api_key(user_id: int) -> str:
+def _ensure_catalog(conn, user_id: int) -> None:
     try:
-        api_key, _ = get_integration_tokens(user_id, "hevy")
-    except RuntimeError:
-        raise HTTPException(status_code=400, detail="Connect Hevy in Settings to log workouts to Hevy.")
-    return api_key
-
-
-def _ensure_catalog(conn, user_id: int, api_key: str) -> None:
-    try:
-        ensure_templates(conn, user_id, api_key)
+        ensure_templates(conn, user_id)
     except httpx.HTTPError as exc:
         logger.warning("Hevy template refresh failed for user %s: %s", user_id, exc)
         row = conn.execute(
@@ -62,8 +53,6 @@ async def parse_workout(
     if not text and file is None:
         raise HTTPException(status_code=400, detail="Provide text, a file, or both.")
 
-    api_key = _hevy_api_key(user_id)
-
     image_bytes: bytes | None = None
     if file is not None:
         image_bytes = await file.read()
@@ -71,7 +60,7 @@ async def parse_workout(
     with get_connection() as conn:
         row = conn.execute("SELECT units FROM users WHERE id = %s", (user_id,)).fetchone()
         user_units = row["units"] if row else "metric"
-        _ensure_catalog(conn, user_id, api_key)
+        _ensure_catalog(conn, user_id)
 
     parsed = parse_workout_input(text=text, image_bytes=image_bytes, user_units=user_units)
 
@@ -88,9 +77,8 @@ def list_templates(
     user_id: int = Depends(get_current_user_id),
 ) -> list[dict]:
     """Search the user's Hevy exercise library for the exercise picker."""
-    api_key = _hevy_api_key(user_id)
     with get_connection() as conn:
-        _ensure_catalog(conn, user_id, api_key)
+        _ensure_catalog(conn, user_id)
         return search_templates(conn, user_id, q, limit)
 
 
@@ -108,8 +96,6 @@ def save_workout(
     Accepts the parsed dict from /log/parse (or a client-edited version).
     Returns {workout_id, hevy_id, warnings}.
     """
-    api_key = _hevy_api_key(user_id)
-
     with get_connection() as conn:
         try:
             workout, adjustments = build_hevy_workout(conn, user_id, body.parsed)
@@ -117,7 +103,7 @@ def save_workout(
             raise HTTPException(status_code=400, detail=str(exc))
 
     try:
-        created = create_on_hevy(api_key, workout)
+        created = create_on_hevy(user_id, workout)
     except httpx.HTTPStatusError as exc:
         logger.warning("Hevy rejected workout for user %s: %s", user_id, exc)
         raise HTTPException(status_code=502, detail=f"Hevy rejected the workout: {exc}")

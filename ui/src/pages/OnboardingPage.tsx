@@ -1,138 +1,14 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { getAvailableIntegrations, createIntegrations, saveDataImports, getProfile, updateProfile } from '@/lib/api'
+import { getAvailableIntegrations, createIntegrations, saveDataImports, getProfile, updateProfile, startOAuth } from '@/lib/api'
 import { useAuthStore } from '@/stores/authStore'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { HeightInput } from '@/components/profile/HeightInput'
+import { DateOfBirthPicker } from '@/components/profile/DateOfBirthPicker'
 import { cn } from '@/lib/utils'
 import { RefreshCw, Upload } from 'lucide-react'
-
-// ---------------------------------------------------------------------------
-// DateOfBirthPicker — 3-column select (Month / Day / Year)
-//
-// Replaces the previous Popover + Calendar (react-day-picker captionLayout="dropdown")
-// which was cramped because four interactive elements (prev arrow, month select,
-// year select, next arrow) all competed for the same narrow caption row.
-//
-// This approach uses the same native-select styling already present in the form
-// (sex, units fields) and is unambiguous for a DOB that can span ~100 years.
-// Output is always a YYYY-MM-DD string, same as before.
-// ---------------------------------------------------------------------------
-
-const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-]
-
-const CURRENT_YEAR = new Date().getFullYear()
-// Reasonable DOB range: 1920 to last year (can't be born in the future)
-const YEARS: number[] = Array.from({ length: CURRENT_YEAR - 1920 }, (_, i) => CURRENT_YEAR - 1 - i)
-
-function daysInMonth(month: number, year: number): number {
-  // month is 1-based here; Date month arg is 0-based, day 0 = last day of prev month
-  return new Date(year, month, 0).getDate()
-}
-
-interface DateOfBirthPickerProps {
-  value: string
-  onChange: (value: string) => void
-}
-
-function DateOfBirthPicker({ value, onChange }: DateOfBirthPickerProps) {
-  // Parse incoming YYYY-MM-DD into separate fields; default year to 1990 so the
-  // year select opens in a sensible spot when the field is first focused.
-  const parts = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-  const initYear  = parts ? parts[1] : ''
-  const initMonth = parts ? String(parseInt(parts[2], 10)) : ''
-  const initDay   = parts ? String(parseInt(parts[3], 10)) : ''
-
-  const [month, setMonth] = useState<string>(initMonth)
-  const [day,   setDay]   = useState<string>(initDay)
-  const [year,  setYear]  = useState<string>(initYear)
-
-  // Clamp day if the selected month/year has fewer days (e.g. Feb 31 → 28/29)
-  const maxDay = month && year ? daysInMonth(parseInt(month, 10), parseInt(year, 10)) : 31
-  const days: number[] = Array.from({ length: maxDay }, (_, i) => i + 1)
-
-  function emit(m: string, d: string, y: string) {
-    if (!m || !d || !y) {
-      onChange('')
-      return
-    }
-    const mm = m.padStart(2, '0')
-    const dd = d.padStart(2, '0')
-    onChange(`${y}-${mm}-${dd}`)
-  }
-
-  function handleMonthChange(m: string) {
-    setMonth(m)
-    // Clamp day if the new month is shorter
-    const newMax = m && year ? daysInMonth(parseInt(m, 10), parseInt(year, 10)) : 31
-    const clampedDay = day && parseInt(day, 10) > newMax ? String(newMax) : day
-    if (clampedDay !== day) setDay(clampedDay)
-    emit(m, clampedDay, year)
-  }
-
-  function handleDayChange(d: string) {
-    setDay(d)
-    emit(month, d, year)
-  }
-
-  function handleYearChange(y: string) {
-    setYear(y)
-    // Re-clamp day for Feb in leap/non-leap years
-    const newMax = month && y ? daysInMonth(parseInt(month, 10), parseInt(y, 10)) : 31
-    const clampedDay = day && parseInt(day, 10) > newMax ? String(newMax) : day
-    if (clampedDay !== day) setDay(clampedDay)
-    emit(month, clampedDay, y)
-  }
-
-  const selectClass = 'rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring'
-
-  return (
-    <div className="flex gap-2">
-      {/* Month — widest label, flex-2 so it doesn't shrink awkwardly */}
-      <select
-        aria-label="Month"
-        value={month}
-        onChange={(e) => handleMonthChange(e.target.value)}
-        className={cn(selectClass, 'flex-[2]', !month && 'text-muted-foreground')}
-      >
-        <option value="" disabled>Month</option>
-        {MONTHS.map((name, i) => (
-          <option key={name} value={String(i + 1)}>{name}</option>
-        ))}
-      </select>
-
-      {/* Day */}
-      <select
-        aria-label="Day"
-        value={day}
-        onChange={(e) => handleDayChange(e.target.value)}
-        className={cn(selectClass, 'flex-1', !day && 'text-muted-foreground')}
-      >
-        <option value="" disabled>Day</option>
-        {days.map((d) => (
-          <option key={d} value={String(d)}>{d}</option>
-        ))}
-      </select>
-
-      {/* Year */}
-      <select
-        aria-label="Year"
-        value={year}
-        onChange={(e) => handleYearChange(e.target.value)}
-        className={cn(selectClass, 'flex-[1.5]', !year && 'text-muted-foreground')}
-      >
-        <option value="" disabled>Year</option>
-        {YEARS.map((y) => (
-          <option key={y} value={String(y)}>{y}</option>
-        ))}
-      </select>
-    </div>
-  )
-}
 
 interface Integration {
   source: string
@@ -145,9 +21,9 @@ interface Integration {
 
 const SETUP_NOTES: Record<string, { text: string; inputLabel?: string; inputPlaceholder?: string; oauthProvider?: string }> = {
   hevy: {
-    text: 'Get your API key from hevy.com → Settings → Developer tab.',
-    inputLabel: 'Hevy API Key',
-    inputPlaceholder: 'Paste your Hevy API key…',
+    text: 'Connect your Hevy account to sync workouts automatically.',
+    oauthProvider: 'hevy',
+    // DEV-only API key fallback is rendered separately via import.meta.env.DEV
   },
   // DISABLED: oura — uncomment to re-enable
   // oura: {
@@ -329,8 +205,9 @@ export function OnboardingPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label>Date of birth</Label>
+                <Label htmlFor="profile-dob">Date of birth</Label>
                 <DateOfBirthPicker
+                  id="profile-dob"
                   value={profile.date_of_birth}
                   onChange={(v) => setProfile((prev) => ({ ...prev, date_of_birth: v }))}
                 />
@@ -351,18 +228,12 @@ export function OnboardingPage() {
                 </select>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="profile-height">
-                  Height ({profile.units === 'imperial' ? 'in' : 'cm'})
-                </Label>
-                <Input
-                  id="profile-height"
-                  type="number"
-                  value={profile.height_cm}
-                  onChange={(e) => setProfile((prev) => ({ ...prev, height_cm: e.target.value }))}
-                  placeholder={profile.units === 'imperial' ? 'e.g. 70' : 'e.g. 178'}
-                />
-              </div>
+              <HeightInput
+                id="profile-height"
+                valueCm={profile.height_cm}
+                units={profile.units}
+                onChange={(cm) => setProfile((prev) => ({ ...prev, height_cm: cm }))}
+              />
 
               <div className="space-y-1.5">
                 <Label htmlFor="profile-units">Units</Label>
@@ -476,6 +347,15 @@ export function OnboardingPage() {
                         <p className="font-medium text-sm">{i.label}</p>
                         <p className="mt-0.5 text-xs text-muted-foreground">{note?.text ?? 'Follow the setup guide.'}</p>
                       </div>
+                      {note?.oauthProvider && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => startOAuth(note.oauthProvider!)}
+                        >
+                          Connect {i.label}
+                        </Button>
+                      )}
                       {note?.inputLabel && (
                         <div className="space-y-1.5">
                           <Label htmlFor={`cred-${i.source}`} className="text-xs">{note.inputLabel}</Label>
@@ -483,6 +363,20 @@ export function OnboardingPage() {
                             id={`cred-${i.source}`}
                             type="password"
                             placeholder={note.inputPlaceholder}
+                            value={credentials[i.source] ?? ''}
+                            onChange={(e) => setCredentials((prev) => ({ ...prev, [i.source]: e.target.value }))}
+                          />
+                        </div>
+                      )}
+                      {import.meta.env.DEV && i.source === 'hevy' && note?.oauthProvider && (
+                        <div className="space-y-1.5">
+                          <Label htmlFor={`cred-${i.source}`} className="text-xs text-muted-foreground">
+                            Hevy API Key (dev only)
+                          </Label>
+                          <Input
+                            id={`cred-${i.source}`}
+                            type="password"
+                            placeholder="Paste your Hevy API key…"
                             value={credentials[i.source] ?? ''}
                             onChange={(e) => setCredentials((prev) => ({ ...prev, [i.source]: e.target.value }))}
                           />

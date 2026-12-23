@@ -17,28 +17,12 @@ from agent.tools._config import _DOMAIN_ALLOWLIST, _CONFIDENCE_RANK, DEFAULT_SOU
 logger = logging.getLogger(__name__)
 
 
-@tool
-def create_goal(
-    goal_text: str,
-    domains: str,
-    title: str = "",
-    target_date: str = "",
-) -> str:
-    """Save a confirmed health goal and generate a protocol with measurable actions.
+def _generate_actions(user_id: int, goal_text: str) -> list[dict]:
+    """Generate measurable actions for a goal with a focused, self-contained prompt.
 
-    Call this ONLY after the goal has been refined and confirmed by the user in conversation.
-    goal_text: the final, specific, measurable goal statement.
-    domains: JSON array of relevant domains, e.g. '["body_composition","nutrition"]'.
-             Valid values: strength, recovery, body_composition, nutrition.
-    title: a short 4-7 word title for the goal (e.g. 'Build deadlift to 200kg').
-    target_date: optional YYYY-MM-DD deadline string.
-
-    Generates a protocol and 2-3 measurable actions using its own focused prompt.
-    Enforces a cap of 3 active goals.
-    Returns a plain-text summary of the created goal, protocol, and actions.
+    Returns only actions with a supported metric and an active data source, so the
+    list may be empty. Raises json.JSONDecodeError if the LLM response is unparseable.
     """
-    user_id = get_request_user_id()
-
     llm = ChatAnthropic(model_name="claude-haiku-4-5-20251001", temperature=0, timeout=30, max_tokens=500, stop=None).with_retry(
         retry_if_exception_type=(AnthropicOverloadedError,),
         stop_after_attempt=3,
@@ -46,16 +30,6 @@ def create_goal(
     )
     today = datetime.date.today().isoformat()
 
-    try:
-        parsed_domains = [d for d in json.loads(domains) if d in _DOMAIN_ALLOWLIST]
-    except (json.JSONDecodeError, TypeError) as exc:
-        logger.warning("create_goal: could not parse domains %r — defaulting to []. Error: %s", domains, exc)
-        parsed_domains = []
-
-    target_date_val = target_date.strip() or None
-    title_val = title.strip() or None
-
-    # Generate protocol + actions with a focused, self-contained system prompt
     active_insights = goals_analytics.get_active_insights(user_id)
     insights_text = (
         json.dumps([{"title": i.get("title"), "effect": i.get("effect")} for i in active_insights])
@@ -65,13 +39,14 @@ def create_goal(
 
     protocol_resp = llm.invoke([
         SystemMessage(content=(
-            "You are a health action designer. Given a confirmed health goal, generate 1-3 measurable actions.\n\n"
+            "You are a health action designer. Given a confirmed health goal, generate up to 3 measurable actions.\n\n"
             f"Today: {today}. Active data sources: {active_sources}.\n\n"
             "Rules for actions:\n"
             "- Each action must be measurable against one of the active data sources.\n"
             "- metric must be one of: calories, protein_g, carbs_g, fat_g, fiber_g, "
             "workout_frequency, activity_frequency, running_frequency.\n"
             "- Simple, single-metric goals need 1 action. Multi-faceted goals may have 2-3 actions.\n"
+            "- If none of the listed metrics fit the goal, return an empty actions list.\n"
             "- If insights exist, use them to inform action targets.\n\n"
             "Return only raw JSON. No markdown, no code fences, no commentary — just the JSON object.\n"
             '{"actions": [{"action_text": "...", "metric": "...", '
@@ -91,7 +66,7 @@ def create_goal(
             "create_goal: failed to parse protocol LLM response. goal_text=%r raw=%r error=%s",
             goal_text, protocol_resp.content, exc,
         )
-        return f"Failed to parse protocol response. LLM returned: {protocol_resp.content}"
+        raise
 
     # Validate actions
     valid_metrics = {
@@ -104,12 +79,59 @@ def create_goal(
         if a.get("data_source") in active_sources
         and a.get("metric") in valid_metrics
     ]
-    if not actions:
-        logger.error(
-            "create_goal: all actions filtered out. goal_text=%r active_sources=%r raw_actions=%r",
+    if raw_actions and not actions:
+        logger.warning(
+            "create_goal: all actions filtered out, saving without actions. "
+            "goal_text=%r active_sources=%r raw_actions=%r",
             goal_text, active_sources, raw_actions,
         )
-        return "Could not generate valid actions for the active data sources."
+    return actions
+
+
+@tool
+def create_goal(
+    goal_text: str,
+    domains: str,
+    title: str = "",
+    target_date: str = "",
+    monitor_only: bool = False,
+) -> str:
+    """Save a confirmed health goal, with measurable actions where they apply.
+
+    Call this ONLY after the goal has been refined and confirmed by the user in conversation.
+    goal_text: the final, specific, measurable goal statement.
+    domains: JSON array of relevant domains, e.g. '["body_composition","nutrition"]'.
+             Valid values: strength, recovery, body_composition, nutrition.
+    title: a short 4-7 word title for the goal (e.g. 'Build deadlift to 200kg').
+    target_date: optional YYYY-MM-DD deadline string.
+    monitor_only: set True when the user only wants the goal tracked, or when existing actions
+                  already cover the relevant metrics. Saves the goal with no actions. For these
+                  goals, pass only the domain of the outcome being measured in domains
+                  (e.g. '["body_composition"]'), not supporting domains like nutrition.
+
+    Actions are optional. Unless monitor_only is True, generates up to 3 measurable actions using its
+    own focused prompt. Actions whose metric is already tracked by another active goal are skipped,
+    and the goal is still saved, even if no actions remain.
+    Enforces a cap of 3 active goals and one active goal per domain.
+    Returns a plain-text summary of the created goal, its actions, and any skipped metrics.
+    """
+    user_id = get_request_user_id()
+
+    try:
+        parsed_domains = [d for d in json.loads(domains) if d in _DOMAIN_ALLOWLIST]
+    except (json.JSONDecodeError, TypeError) as exc:
+        logger.warning("create_goal: could not parse domains %r — defaulting to []. Error: %s", domains, exc)
+        parsed_domains = []
+
+    target_date_val = target_date.strip() or None
+    title_val = title.strip() or None
+
+    actions: list[dict] = []
+    if not monitor_only:
+        try:
+            actions = _generate_actions(user_id, goal_text)
+        except json.JSONDecodeError as exc:
+            return f"Failed to parse protocol response. LLM returned: {exc.doc}"
 
     try:
         with get_connection() as conn:
@@ -143,7 +165,8 @@ def create_goal(
                             f"Mark it as achieved or abandoned before creating a new {overlap_str} goal."
                         )
 
-            # Enforce one active action per metric
+            # Enforce one active action per metric: skip conflicting actions, keep the goal
+            skipped_metrics: list[str] = []
             proposed_metrics = [a["metric"] for a in actions]
             if proposed_metrics:
                 conflict_rows = conn.execute(
@@ -156,13 +179,8 @@ def create_goal(
                     """,
                     (user_id, proposed_metrics),
                 ).fetchall()
-                if conflict_rows:
-                    conflicts = ", ".join(r["metric"] for r in conflict_rows)
-                    return (
-                        f"Metric conflict: you already have active actions tracking {conflicts}. "
-                        f"Only one active action per metric is allowed. "
-                        f"Delete or complete the existing goal(s) covering {conflicts} before adding new ones."
-                    )
+                skipped_metrics = sorted(r["metric"] for r in conflict_rows)
+                actions = [a for a in actions if a["metric"] not in skipped_metrics]
 
             # Insert goal
             goal_row = conn.execute(
@@ -190,10 +208,17 @@ def create_goal(
                 f"{a['action_text']} (target: {a['condition'].replace('_', ' ')} {a['target_value']} {a['metric']}, {a.get('frequency', 'daily')})"
                 for a in inserted_actions
             )
-            return (
-                f"Goal saved (id={goal_id}): {goal_text}. "
-                f"Actions: {action_summaries}."
-            )
+            summary = f"Goal saved (id={goal_id}): {goal_text}. "
+            if inserted_actions:
+                summary += f"Actions: {action_summaries}."
+            else:
+                summary += "No actions: saved as a monitoring goal."
+            if skipped_metrics:
+                summary += (
+                    f" Skipped actions for {', '.join(skipped_metrics)}: "
+                    "already tracked by another active goal."
+                )
+            return summary
     except Exception:
         logger.exception(
             "create_goal: unexpected error. user_id=%s goal_text=%r",

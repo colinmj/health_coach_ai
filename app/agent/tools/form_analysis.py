@@ -91,10 +91,13 @@ def get_form_vs_strength(exercise_name: str) -> str:
 
     Returns one row per overall_rating ('good', 'needs_work', 'safety_concern') with:
       - session_count: how many form sessions had that rating
-      - avg_followup_1rm_kg: average best 1RM across all Hevy sessions in the 30 days after
-      - avg_peak_followup_1rm_kg: the highest single 1RM seen in the 30-day follow-up window
+      - avg_followup_1rm_kg: per form session, the average best 1RM across Hevy sessions
+        in the 30 days after; then averaged over that rating's form sessions
+      - avg_peak_followup_1rm_kg: per form session, the highest 1RM in its 30-day window;
+        then averaged over that rating's form sessions
       - avg_recovery_score: average recovery score on the days of form sessions
-      - total_followup_sessions: count of Hevy sessions found in the follow-up window
+      - total_followup_sessions: distinct Hevy sessions found in those follow-up windows
+    Strength data comes from the barbell version of the lift only (e.g. Squat (Barbell)).
 
     Use this when the user asks things like:
       - "Do my numbers improve after good form sessions?"

@@ -87,11 +87,11 @@ function GoalCard({ goal }: { goal: Goal }) {
                 Due {format(new Date(goal.target_date), 'MMM d, yyyy')}
               </Badge>
             )}
-            {goal.actions.length > 0 && (
-              <span className="text-xs text-muted-foreground">
-                {goal.actions.length} action{goal.actions.length !== 1 ? 's' : ''}
-              </span>
-            )}
+            <span className="text-xs text-muted-foreground">
+              {goal.actions.length > 0
+                ? `${goal.actions.length} action${goal.actions.length !== 1 ? 's' : ''}`
+                : 'Monitoring'}
+            </span>
           </div>
         </div>
         <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />

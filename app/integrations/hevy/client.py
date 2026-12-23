@@ -1,40 +1,57 @@
 """Hevy API client.
 
 Docs: https://developers.hevy.com/docs (spec: https://developers.hevy.com/openapi.json)
-Auth: api-key header
+Auth: api-key header (API key) or Authorization: Bearer (OAuth)
 Workouts are returned newest-first by default.
 """
 
+import os
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from typing import Iterator
 
 import httpx
+
+from db.connection import get_connection
+from services.encryption import decrypt_token
 
 _BASE_URL = "https://api.hevyapp.com"
 _PAGE_SIZE = 10
 
 
 class HevyClient:
-    def __init__(self, api_key: str) -> None:
-        self._client = httpx.Client(
-            base_url=_BASE_URL,
-            headers={"api-key": api_key},
-            timeout=30.0,
-        )
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        access_token: str | None = None,
+        on_unauthorized: Callable[[], str] | None = None,
+    ) -> None:
+        if api_key:
+            headers: dict[str, str] = {"api-key": api_key}
+        elif access_token:
+            headers = {"Authorization": f"Bearer {access_token}"}
+        else:
+            raise ValueError("Either api_key or access_token must be provided")
+        self._client = httpx.Client(base_url=_BASE_URL, headers=headers, timeout=30.0)
+        self._on_unauthorized = on_unauthorized
+
+    def _request(self, method: str, path: str, **kwargs) -> httpx.Response:
+        resp = self._client.request(method, path, **kwargs)
+        if resp.status_code == 401 and self._on_unauthorized is not None:
+            new_token = self._on_unauthorized()
+            self._client.headers["Authorization"] = f"Bearer {new_token}"
+            resp = self._client.request(method, path, **kwargs)
+        resp.raise_for_status()
+        return resp
 
     def iter_workouts(self, page_size: int = _PAGE_SIZE) -> Iterator[dict]:
         """Yield all workouts, paginating automatically (newest-first)."""
         page = 1
         while True:
-            resp = self._client.get(
-                "/v1/workouts",
-                params={"page": page, "pageSize": page_size},
-            )
-            resp.raise_for_status()
+            resp = self._request("GET", "/v1/workouts", params={"page": page, "pageSize": page_size})
             data = resp.json()
-
-            workouts = data.get("workouts", [])
-            yield from workouts
-
+            yield from data.get("workouts", [])
             if page >= data.get("page_count", 1):
                 break
             page += 1
@@ -43,11 +60,7 @@ class HevyClient:
         """Yield every exercise template on the account (built-in + custom)."""
         page = 1
         while True:
-            resp = self._client.get(
-                "/v1/exercise_templates",
-                params={"page": page, "pageSize": 100},  # API max is 100
-            )
-            resp.raise_for_status()
+            resp = self._request("GET", "/v1/exercise_templates", params={"page": page, "pageSize": 100})
             data = resp.json()
             yield from data.get("exercise_templates", [])
             if page >= data.get("page_count", 1):
@@ -55,12 +68,7 @@ class HevyClient:
             page += 1
 
     def create_workout(self, workout: dict) -> dict:
-        """POST a completed workout. Returns the created workout object.
-
-        workout follows PostWorkoutsRequestBody.workout:
-        {title, start_time, end_time, is_private?, description?,
-         exercises: [{exercise_template_id, superset_id, sets: [{type, weight_kg, reps, rpe, ...}]}]}
-        """
+        """POST a completed workout. Returns the created workout object."""
         resp = self._client.post("/v1/workouts", json={"workout": workout})
         if not resp.is_success:
             raise httpx.HTTPStatusError(
@@ -69,7 +77,6 @@ class HevyClient:
                 response=resp,
             )
         created = resp.json().get("workout")
-        # The API returns the created workout as a single-element array
         if isinstance(created, list):
             created = created[0] if created else None
         if not created or "id" not in created:
@@ -77,15 +84,11 @@ class HevyClient:
         return created
 
     def get_routines(self) -> list[dict]:
-        """Return all routines for this account, paginated. Used for conflict detection."""
+        """Return all routines for this account, paginated."""
         routines: list[dict] = []
         page = 1
         while True:
-            resp = self._client.get(
-                "/v1/routines",
-                params={"page": page, "pageSize": _PAGE_SIZE},
-            )
-            resp.raise_for_status()
+            resp = self._request("GET", "/v1/routines", params={"page": page, "pageSize": _PAGE_SIZE})
             data = resp.json()
             routines.extend(data.get("routines", []))
             if page >= data.get("page_count", 1):
@@ -94,12 +97,8 @@ class HevyClient:
         return routines
 
     def create_routine_folder(self, title: str) -> dict:
-        """Create a routine folder to organise program routines. Returns the created folder dict."""
-        resp = self._client.post(
-            "/v1/routine_folders",
-            json={"routine_folder": {"title": title}},
-        )
-        resp.raise_for_status()
+        """Create a routine folder. Returns the created folder dict."""
+        resp = self._request("POST", "/v1/routine_folders", json={"routine_folder": {"title": title}})
         return resp.json().get("routine_folder", {})
 
     def create_routine(
@@ -109,22 +108,7 @@ class HevyClient:
         folder_id: int | None = None,
         exercises: list[dict] | None = None,
     ) -> dict:
-        """POST a new routine to Hevy.
-
-        exercises should be a list of Hevy routine exercise objects:
-        [
-          {
-            "exercise_template_id": "...",
-            "superset_id": null,
-            "rest_seconds": 90,
-            "notes": "",
-            "sets": [
-              {"type": "normal", "weight_kg": null, "reps": 8,
-               "duration_seconds": null, "distance_meters": null}
-            ]
-          }, ...
-        ]
-        """
+        """POST a new routine to Hevy."""
         body = {
             "routine": {
                 "title": title,
@@ -147,3 +131,67 @@ class HevyClient:
 
     def __exit__(self, *_) -> None:
         self._client.close()
+
+
+def _needs_refresh(token_expires_at: datetime | None) -> bool:
+    if not token_expires_at:
+        return False
+    if token_expires_at.tzinfo is None:
+        token_expires_at = token_expires_at.replace(tzinfo=timezone.utc)
+    return (token_expires_at - datetime.now(timezone.utc)).total_seconds() < 300
+
+
+def _refresh_hevy_token(user_id: int, refresh_token: str) -> str:
+    from integrations.utils import save_integration_tokens  # local import to avoid circular
+    resp = httpx.post(
+        "https://hevy.com/api/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token,
+            "client_id": os.environ["HEVY_CLIENT_ID"],
+            "client_secret": os.environ["HEVY_CLIENT_SECRET"],
+        },
+    )
+    resp.raise_for_status()
+    tokens = resp.json()
+    new_access = tokens["access_token"]
+    new_refresh = tokens.get("refresh_token", refresh_token)
+    expires_at = None
+    if "expires_in" in tokens:
+        expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(tokens["expires_in"]))
+    save_integration_tokens(user_id, "hevy", new_access, new_refresh, token_expires_at=expires_at)
+    return new_access
+
+
+def get_hevy_client(user_id: int) -> HevyClient:
+    """Return a HevyClient for user_id, refreshing the OAuth token if it expires within 5 minutes."""
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT auth_type, access_token, refresh_token, token_expires_at "
+            "FROM user_integrations WHERE user_id = %s AND source = 'hevy'",
+            (user_id,),
+        ).fetchone()
+
+    if not row or not row["access_token"]:
+        raise RuntimeError("No Hevy credentials found. Connect via Settings.")
+
+    if row["auth_type"] == "api_key":
+        return HevyClient(api_key=decrypt_token(row["access_token"]))
+
+    # OAuth path: check expiry and proactively refresh
+    access_token = decrypt_token(row["access_token"])
+    refresh_token = decrypt_token(row["refresh_token"])
+
+    if _needs_refresh(row["token_expires_at"]):
+        access_token = _refresh_hevy_token(user_id, refresh_token)
+
+    def _on_unauth() -> str:
+        # Fetch latest refresh token from DB (may have been updated by a concurrent refresh)
+        with get_connection() as c:
+            r = c.execute(
+                "SELECT refresh_token FROM user_integrations WHERE user_id = %s AND source = 'hevy'",
+                (user_id,),
+            ).fetchone()
+        return _refresh_hevy_token(user_id, decrypt_token(r["refresh_token"]))
+
+    return HevyClient(access_token=access_token, on_unauthorized=_on_unauth)

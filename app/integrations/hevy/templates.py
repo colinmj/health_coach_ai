@@ -11,19 +11,19 @@ from typing import Any
 
 import psycopg
 
-from integrations.hevy.client import HevyClient
+from integrations.hevy.client import get_hevy_client
 
 _MAX_AGE = timedelta(hours=24)
 _MATCH_THRESHOLD = 0.3   # pg_trgm score (0–1) below which we report "no match"
 _HISTORY_BOOST = 0.1     # ranking bonus for templates the user has logged before
 
 
-def refresh_templates(conn: psycopg.Connection[dict[str, Any]], user_id: int, api_key: str) -> int:
+def refresh_templates(conn: psycopg.Connection[dict[str, Any]], user_id: int) -> int:
     """Replace the user's cached catalog with the live one from Hevy. Returns row count.
 
     Caller commits.
     """
-    with HevyClient(api_key) as client:
+    with get_hevy_client(user_id) as client:
         templates = list(client.iter_exercise_templates())
 
     now = datetime.now(timezone.utc)
@@ -63,7 +63,7 @@ def refresh_templates(conn: psycopg.Connection[dict[str, Any]], user_id: int, ap
     return len(templates)
 
 
-def ensure_templates(conn: psycopg.Connection[dict[str, Any]], user_id: int, api_key: str) -> None:
+def ensure_templates(conn: psycopg.Connection[dict[str, Any]], user_id: int) -> None:
     """Refresh the cached catalog if it is empty or stale. Commits when it refreshes."""
     row = conn.execute(
         "SELECT MAX(synced_at) AS last FROM hevy_exercise_templates WHERE user_id = %s",
@@ -71,7 +71,7 @@ def ensure_templates(conn: psycopg.Connection[dict[str, Any]], user_id: int, api
     ).fetchone()
     last = row["last"] if row else None
     if last is None or datetime.now(timezone.utc) - last > _MAX_AGE:
-        refresh_templates(conn, user_id, api_key)
+        refresh_templates(conn, user_id)
         conn.commit()
 
 

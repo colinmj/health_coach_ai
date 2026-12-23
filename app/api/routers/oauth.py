@@ -19,6 +19,7 @@ from jose import JWTError, jwt
 
 from api.auth import get_current_user_id
 from db.connection import get_connection
+from services.encryption import encrypt_token
 
 router = APIRouter(prefix="/oauth", tags=["oauth"])
 
@@ -32,6 +33,14 @@ _PROVIDERS: dict[str, dict] = {
     #     "client_secret_env": "OURA_CLIENT_SECRET",
     #     "redirect_uri_env": "OURA_REDIRECT_URI",
     # },
+    "hevy": {
+        "auth_url": "https://hevy.com/oauth/authorize",
+        "token_url": "https://hevy.com/api/token",
+        # no scopes key — Hevy takes no scope param
+        "client_id_env": "HEVY_CLIENT_ID",
+        "client_secret_env": "HEVY_CLIENT_SECRET",
+        "redirect_uri_env": "HEVY_REDIRECT_URI",
+    },
     "whoop": {
         "auth_url": "https://api.prod.whoop.com/oauth/oauth2/auth",
         "token_url": "https://api.prod.whoop.com/oauth/oauth2/token",
@@ -121,9 +130,10 @@ def oauth_start(provider: str, user_id: int = Depends(get_current_user_id)) -> d
         "client_id": os.environ[cfg["client_id_env"]],
         "redirect_uri": os.environ[cfg["redirect_uri_env"]],
         "response_type": "code",
-        "scope": cfg["scopes"],
         "state": _make_state(user_id),
     }
+    if cfg.get("scopes"):
+        params["scope"] = cfg["scopes"]
     return {"url": f"{cfg['auth_url']}?{urllib.parse.urlencode(params)}"}
 
 
@@ -135,18 +145,31 @@ def oauth_callback(provider: str, code: str, state: str):
 
     user_id = _verify_state(state)
     tokens = _exchange_tokens(provider, code)
-    cfg = _PROVIDERS[provider]
+
+    expires_at = None
+    if "expires_in" in tokens:
+        expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(tokens["expires_in"]))
+    external_uid = tokens.get("user_id") or tokens.get("athlete_id") or tokens.get("sub")
 
     with get_connection() as conn:
         conn.execute(
             """
-            INSERT INTO user_integrations (user_id, source, auth_type, access_token, refresh_token)
-            VALUES (%s, %s, 'oauth', %s, %s)
+            INSERT INTO user_integrations
+                (user_id, source, auth_type, access_token, refresh_token, token_expires_at, external_user_id)
+            VALUES (%s, %s, 'oauth', %s, %s, %s, %s)
             ON CONFLICT (user_id, source) DO UPDATE SET
-                access_token  = EXCLUDED.access_token,
-                refresh_token = EXCLUDED.refresh_token
+                access_token     = EXCLUDED.access_token,
+                refresh_token    = EXCLUDED.refresh_token,
+                token_expires_at = EXCLUDED.token_expires_at,
+                external_user_id = EXCLUDED.external_user_id
             """,
-            (user_id, provider, tokens["access_token"], tokens.get("refresh_token")),
+            (
+                user_id, provider,
+                encrypt_token(tokens["access_token"]),
+                encrypt_token(tokens.get("refresh_token")),
+                expires_at,
+                str(external_uid) if external_uid is not None else None,
+            ),
         )
         conn.commit()
 

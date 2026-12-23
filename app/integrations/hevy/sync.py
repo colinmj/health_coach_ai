@@ -14,10 +14,10 @@ from typing import Any
 import psycopg
 from dotenv import load_dotenv
 
-from integrations.hevy.client import HevyClient
+from integrations.hevy.client import get_hevy_client
 from db.connection import get_connection, init_db
 from db.context import get_request_user_id, set_current_user_id, get_cli_user_id
-from integrations.utils import get_integration_tokens, get_last_synced_at, update_last_synced_at
+from integrations.utils import get_last_synced_at, update_last_synced_at
 
 load_dotenv()
 
@@ -195,7 +195,6 @@ def _insert_exercises_and_sets(
 def sync_workouts() -> None:
     init_db()
     user_id = get_request_user_id()
-    api_key, _ = get_integration_tokens(user_id, "hevy")
 
     # Hevy has no API-level date filter, so we stop paginating early once we
     # hit workouts older than the last sync (API returns newest-first).
@@ -206,7 +205,7 @@ def sync_workouts() -> None:
 
     print("Fetching workouts from Hevy…")
     all_workouts: list[dict] = []
-    with HevyClient(api_key) as client:
+    with get_hevy_client(user_id) as client:
         for workout in client.iter_workouts():
             start_time = workout.get("start_time") or ""
             if since and start_time < since:

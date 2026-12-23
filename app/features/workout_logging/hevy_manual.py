@@ -14,7 +14,7 @@ from typing import Any
 
 import psycopg
 
-from integrations.hevy.client import HevyClient
+from integrations.hevy.client import get_hevy_client
 from integrations.hevy.sync import _insert_exercises_and_sets, _upsert_workout
 from integrations.hevy.templates import get_templates_by_id, match_template
 
@@ -145,9 +145,9 @@ def build_hevy_workout(
     return workout, adjustments
 
 
-def create_on_hevy(api_key: str, workout: dict) -> dict:
+def create_on_hevy(user_id: int, workout: dict) -> dict:
     """POST the workout to Hevy. Returns Hevy's created workout (with its real id)."""
-    with HevyClient(api_key) as client:
+    with get_hevy_client(user_id) as client:
         return client.create_workout(workout)
 
 

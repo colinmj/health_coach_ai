@@ -11,6 +11,48 @@ import json
 
 from db.connection import get_connection
 
+# Form-analysis slug (features/form_analysis/analysis.py:SUPPORTED_EXERCISES) → the Hevy
+# exercise titles (lowercase) whose sets count as strength data for it. Explicit rather than
+# derived from the title so equipment variants (dumbbell, Smith machine) never mix into a
+# barbell lift's 1RM, and so "Squat (Barbell)" maps to "barbell_squat".
+FORM_SLUG_HEVY_TITLES: dict[str, tuple[str, ...]] = {
+    "barbell_squat": ("squat (barbell)",),
+    "deadlift": ("deadlift (barbell)",),
+    "bench_press": ("bench press (barbell)",),
+    "overhead_press": ("overhead press (barbell)",),
+}
+
+# Best working-set estimated 1RM per training day for the lift. Shared by both queries.
+# Params: user_id, hevy_titles.
+_STRENGTH_SESSIONS_CTE = """
+    strength_sessions AS (
+        SELECT
+            w.start_time::date   AS workout_date,
+            MAX(s.estimated_1rm) AS session_best_1rm_kg
+        FROM hevy_sets s
+        JOIN hevy_exercises e ON s.exercise_id = e.id
+        JOIN hevy_workouts w  ON e.workout_id  = w.id
+        WHERE w.user_id = %(user_id)s
+          AND lower(e.title) = ANY(%(hevy_titles)s)
+          AND s.estimated_1rm IS NOT NULL
+          -- set_type is NULL for most historically synced sets; NULL NOT IN (...) would drop them
+          AND (s.set_type IS NULL OR s.set_type NOT IN ('warmup', 'dropset'))
+        GROUP BY w.start_time::date
+    )
+"""
+
+
+def _params(user_id: int, exercise_name: str) -> dict:
+    return {
+        "user_id": user_id,
+        "exercise_name": exercise_name,
+        "hevy_titles": list(FORM_SLUG_HEVY_TITLES.get(exercise_name, ())),
+    }
+
+
+def _float(value) -> float | None:
+    return float(value) if value is not None else None
+
 
 def get_form_progression(user_id: int, exercise_name: str) -> list[dict]:
     """Return every form session for an exercise in chronological order.
@@ -30,61 +72,29 @@ def get_form_progression(user_id: int, exercise_name: str) -> list[dict]:
         strength_session_day_offset (int | None — negative = before video, positive = after)
 
     Returns an empty list if no form analyses exist for the exercise.
-    exercise_name must match the slug stored in form_analyses (e.g. "deadlift",
-    "barbell_squat", "bench_press").
+    exercise_name must be a form-analysis slug (see FORM_SLUG_HEVY_TITLES), e.g.
+    "deadlift", "barbell_squat", "bench_press".
     """
-    sql = r"""
-        WITH exercise_name_map AS (
-            -- Normalise hevy exercise titles to slug form for matching
-            -- e.g. "Deadlift (Barbell)" -> "deadlift", "Barbell Squat" -> "barbell_squat"
-            SELECT
-                e.id            AS exercise_id,
-                w.start_time    AS workout_time,
-                w.start_time::date AS workout_date,
-                REGEXP_REPLACE(
-                    LOWER(TRIM(REGEXP_REPLACE(e.title, '\s*\(.*?\)\s*', '', 'g'))),
-                    '[\s\-]+', '_', 'g'
-                ) AS normalized_name
-            FROM hevy_exercises e
-            JOIN hevy_workouts w ON e.workout_id = w.id
-            WHERE w.user_id = %s
-        ),
-        strength_sessions AS (
-            -- Best 1RM per hevy session for the target exercise slug
-            SELECT
-                enm.workout_date,
-                MAX(s.estimated_1rm) AS session_best_1rm_kg
-            FROM exercise_name_map enm
-            JOIN hevy_sets s ON s.exercise_id = enm.exercise_id
-            WHERE enm.normalized_name = %s
-              AND s.estimated_1rm IS NOT NULL
-              AND s.set_type NOT IN ('warmup', 'dropset')
-            GROUP BY enm.workout_date
-        ),
+    sql = f"""
+        WITH {_STRENGTH_SESSIONS_CTE},
         form_sessions AS (
-            SELECT
-                video_date,
-                overall_rating,
-                findings,
-                cues,
-                recovery_score_day_of
+            SELECT id, video_date, overall_rating, findings, cues, recovery_score_day_of
             FROM form_analyses
-            WHERE user_id = %s
-              AND exercise_name = %s
-            ORDER BY video_date
+            WHERE user_id = %(user_id)s
+              AND exercise_name = %(exercise_name)s
         ),
         nearest_strength AS (
-            -- For each form session find the strength session with smallest absolute
-            -- day offset within a 14-day window (prefer closer; ties go to later date)
-            SELECT DISTINCT ON (fs.video_date)
-                fs.video_date,
-                ss.workout_date    AS nearest_strength_date,
+            -- For each form session, the strength session with the smallest absolute
+            -- day offset within 14 days (ties go to the later date)
+            SELECT DISTINCT ON (fs.id)
+                fs.id                             AS form_id,
+                ss.workout_date                   AS nearest_strength_date,
                 ss.session_best_1rm_kg,
                 (ss.workout_date - fs.video_date) AS day_offset
             FROM form_sessions fs
             JOIN strength_sessions ss
                 ON ABS(ss.workout_date - fs.video_date) <= 14
-            ORDER BY fs.video_date, ABS(ss.workout_date - fs.video_date), ss.workout_date DESC
+            ORDER BY fs.id, ABS(ss.workout_date - fs.video_date), ss.workout_date DESC
         )
         SELECT
             fs.video_date,
@@ -94,15 +104,14 @@ def get_form_progression(user_id: int, exercise_name: str) -> list[dict]:
             fs.recovery_score_day_of,
             ns.nearest_strength_date,
             ns.session_best_1rm_kg,
-            ns.day_offset          AS strength_session_day_offset
+            ns.day_offset AS strength_session_day_offset
         FROM form_sessions fs
-        LEFT JOIN nearest_strength ns ON ns.video_date = fs.video_date
-        ORDER BY fs.video_date
+        LEFT JOIN nearest_strength ns ON ns.form_id = fs.id
+        ORDER BY fs.video_date, fs.id
     """
-    params = [user_id, exercise_name, user_id, exercise_name]
 
     with get_connection() as conn:
-        rows = conn.execute(sql, params).fetchall()
+        rows = conn.execute(sql, _params(user_id, exercise_name)).fetchall()
 
     result = []
     for row in rows:
@@ -111,19 +120,13 @@ def get_form_progression(user_id: int, exercise_name: str) -> list[dict]:
         d["nearest_strength_date"] = (
             str(d["nearest_strength_date"]) if d["nearest_strength_date"] is not None else None
         )
-        d["session_best_1rm_kg"] = (
-            float(d["session_best_1rm_kg"]) if d["session_best_1rm_kg"] is not None else None
-        )
+        d["session_best_1rm_kg"] = _float(d["session_best_1rm_kg"])
         d["strength_session_day_offset"] = (
             int(d["strength_session_day_offset"])
             if d["strength_session_day_offset"] is not None
             else None
         )
-        d["recovery_score_day_of"] = (
-            float(d["recovery_score_day_of"])
-            if d["recovery_score_day_of"] is not None
-            else None
-        )
+        d["recovery_score_day_of"] = _float(d["recovery_score_day_of"])
         # findings / cues come from JSONB — psycopg returns them as Python objects;
         # if somehow stored as a raw string, parse it.
         for field in ("findings", "cues"):
@@ -141,150 +144,84 @@ def get_form_progression(user_id: int, exercise_name: str) -> list[dict]:
 
 
 def get_form_vs_strength(user_id: int, exercise_name: str) -> list[dict]:
-    """Group form sessions by overall_rating and compare average 1RM in the 30 days after.
+    """Group form sessions by overall_rating and compare 1RM in the 30 days after each.
 
     Answers: "do my squat numbers improve after good-form sessions compared to
     needs_work sessions?"
 
+    Each form session is summarised on its own first (mean and peak of the best 1RM per
+    follow-up session), then those summaries are averaged per rating, so every form
+    session carries equal weight however many follow-up sessions it has.
+
     Each dict has:
-        overall_rating          (str: 'good' | 'needs_work' | 'safety_concern')
-        session_count           (int — number of form sessions with that rating)
-        avg_followup_1rm_kg     (float | None — mean of best 1RM across followup sessions)
-        avg_peak_followup_1rm_kg (float | None — mean of the peak 1RM seen across followup sessions)
-        avg_recovery_score      (float | None — mean recovery on the days of form sessions)
-        total_followup_sessions (int — total hevy sessions found within 30 days after)
+        overall_rating           (str: 'good' | 'needs_work' | 'safety_concern')
+        session_count            (int — number of form sessions with that rating)
+        avg_followup_1rm_kg      (float | None — mean over form sessions of the average
+                                  best 1RM across that session's follow-up window)
+        avg_peak_followup_1rm_kg (float | None — mean over form sessions of the peak
+                                  1RM in that session's follow-up window)
+        avg_recovery_score       (float | None — mean recovery on the days of form sessions)
+        total_followup_sessions  (int — distinct Hevy sessions within 30 days after any
+                                  form session with that rating)
 
     Returns an empty list if no form analyses exist for the exercise.
     """
-    sql = """
-        WITH exercise_name_map AS (
+    sql = f"""
+        WITH {_STRENGTH_SESSIONS_CTE},
+        followups AS (
+            -- Each form session paired with every strength session in the 30 days after it
             SELECT
-                e.id            AS exercise_id,
-                w.start_time::date AS workout_date,
-                REGEXP_REPLACE(
-                    LOWER(TRIM(REGEXP_REPLACE(e.title, '\s*\(.*?\)\s*', '', 'g'))),
-                    '[\s\-]+', '_', 'g'
-                ) AS normalized_name
-            FROM hevy_exercises e
-            JOIN hevy_workouts w ON e.workout_id = w.id
-            WHERE w.user_id = %s
-        ),
-        strength_sessions AS (
-            SELECT
-                enm.workout_date,
-                MAX(s.estimated_1rm) AS session_best_1rm_kg
-            FROM exercise_name_map enm
-            JOIN hevy_sets s ON s.exercise_id = enm.exercise_id
-            WHERE enm.normalized_name = %s
-              AND s.estimated_1rm IS NOT NULL
-              AND s.set_type NOT IN ('warmup', 'dropset')
-            GROUP BY enm.workout_date
-        ),
-        form_with_followup AS (
-            -- For each form session, collect all strength sessions in the 30 days after
-            SELECT
+                fa.id AS form_id,
                 fa.overall_rating,
                 fa.recovery_score_day_of,
-                ss.session_best_1rm_kg  AS followup_1rm_kg
+                ss.workout_date,
+                ss.session_best_1rm_kg
             FROM form_analyses fa
             LEFT JOIN strength_sessions ss
-                ON ss.workout_date > fa.video_date
-               AND ss.workout_date <= fa.video_date + INTERVAL '30 days'
-            WHERE fa.user_id = %s
-              AND fa.exercise_name = %s
-        )
-        SELECT
-            overall_rating,
-            COUNT(DISTINCT overall_rating) OVER (PARTITION BY overall_rating)   AS session_count,
-            ROUND(AVG(followup_1rm_kg)::numeric, 2)                             AS avg_followup_1rm_kg,
-            ROUND(MAX(followup_1rm_kg)::numeric, 2)                             AS avg_peak_followup_1rm_kg,
-            ROUND(AVG(recovery_score_day_of)::numeric, 1)                       AS avg_recovery_score,
-            COUNT(followup_1rm_kg)                                               AS total_followup_sessions
-        FROM form_with_followup
-        GROUP BY overall_rating
-        ORDER BY overall_rating
-    """
-    # Fix: session_count via COUNT DISTINCT OVER is tricky — use a simpler approach
-    # Replace the query above with a cleaner version using two CTEs
-    sql = r"""
-        WITH exercise_name_map AS (
-            SELECT
-                e.id            AS exercise_id,
-                w.start_time::date AS workout_date,
-                REGEXP_REPLACE(
-                    LOWER(TRIM(REGEXP_REPLACE(e.title, '\s*\(.*?\)\s*', '', 'g'))),
-                    '[\s\-]+', '_', 'g'
-                ) AS normalized_name
-            FROM hevy_exercises e
-            JOIN hevy_workouts w ON e.workout_id = w.id
-            WHERE w.user_id = %s
+                ON ss.workout_date >  fa.video_date
+               AND ss.workout_date <= fa.video_date + 30
+            WHERE fa.user_id = %(user_id)s
+              AND fa.exercise_name = %(exercise_name)s
         ),
-        strength_sessions AS (
+        per_form AS (
             SELECT
-                enm.workout_date,
-                MAX(s.estimated_1rm) AS session_best_1rm_kg
-            FROM exercise_name_map enm
-            JOIN hevy_sets s ON s.exercise_id = enm.exercise_id
-            WHERE enm.normalized_name = %s
-              AND s.estimated_1rm IS NOT NULL
-              AND s.set_type NOT IN ('warmup', 'dropset')
-            GROUP BY enm.workout_date
-        ),
-        form_base AS (
-            SELECT
-                id              AS form_id,
+                form_id,
                 overall_rating,
                 recovery_score_day_of,
-                video_date
-            FROM form_analyses
-            WHERE user_id = %s
-              AND exercise_name = %s
+                AVG(session_best_1rm_kg) AS followup_avg_1rm,
+                MAX(session_best_1rm_kg) AS followup_peak_1rm
+            FROM followups
+            GROUP BY form_id, overall_rating, recovery_score_day_of
         ),
-        form_with_followup AS (
-            SELECT
-                fb.form_id,
-                fb.overall_rating,
-                fb.recovery_score_day_of,
-                ss.session_best_1rm_kg AS followup_1rm_kg
-            FROM form_base fb
-            LEFT JOIN strength_sessions ss
-                ON ss.workout_date > fb.video_date
-               AND ss.workout_date <= fb.video_date + INTERVAL '30 days'
+        distinct_followups AS (
+            SELECT overall_rating, COUNT(DISTINCT workout_date) AS total_followup_sessions
+            FROM followups
+            GROUP BY overall_rating
         )
         SELECT
-            overall_rating,
-            COUNT(DISTINCT form_id)                          AS session_count,
-            ROUND(AVG(followup_1rm_kg)::numeric, 2)          AS avg_followup_1rm_kg,
-            ROUND(MAX(followup_1rm_kg)::numeric, 2)          AS avg_peak_followup_1rm_kg,
-            ROUND(AVG(recovery_score_day_of)::numeric, 1)    AS avg_recovery_score,
-            COUNT(followup_1rm_kg)                           AS total_followup_sessions
-        FROM form_with_followup
-        GROUP BY overall_rating
-        ORDER BY overall_rating
+            pf.overall_rating,
+            COUNT(*)                                          AS session_count,
+            ROUND(AVG(pf.followup_avg_1rm)::numeric, 2)       AS avg_followup_1rm_kg,
+            ROUND(AVG(pf.followup_peak_1rm)::numeric, 2)      AS avg_peak_followup_1rm_kg,
+            ROUND(AVG(pf.recovery_score_day_of)::numeric, 1)  AS avg_recovery_score,
+            df.total_followup_sessions
+        FROM per_form pf
+        JOIN distinct_followups df USING (overall_rating)
+        GROUP BY pf.overall_rating, df.total_followup_sessions
+        ORDER BY pf.overall_rating
     """
-    params = [user_id, exercise_name, user_id, exercise_name]
 
     with get_connection() as conn:
-        rows = conn.execute(sql, params).fetchall()
+        rows = conn.execute(sql, _params(user_id, exercise_name)).fetchall()
 
-    result = []
-    for row in rows:
-        d = dict(row)
-        d["avg_followup_1rm_kg"] = (
-            float(d["avg_followup_1rm_kg"]) if d["avg_followup_1rm_kg"] is not None else None
-        )
-        d["avg_peak_followup_1rm_kg"] = (
-            float(d["avg_peak_followup_1rm_kg"])
-            if d["avg_peak_followup_1rm_kg"] is not None
-            else None
-        )
-        d["avg_recovery_score"] = (
-            float(d["avg_recovery_score"]) if d["avg_recovery_score"] is not None else None
-        )
-        d["session_count"] = int(d["session_count"])
-        d["total_followup_sessions"] = (
-            int(d["total_followup_sessions"]) if d["total_followup_sessions"] is not None else 0
-        )
-        result.append(d)
-
-    return result
+    return [
+        {
+            "overall_rating": row["overall_rating"],
+            "session_count": int(row["session_count"]),
+            "avg_followup_1rm_kg": _float(row["avg_followup_1rm_kg"]),
+            "avg_peak_followup_1rm_kg": _float(row["avg_peak_followup_1rm_kg"]),
+            "avg_recovery_score": _float(row["avg_recovery_score"]),
+            "total_followup_sessions": int(row["total_followup_sessions"] or 0),
+        }
+        for row in rows
+    ]
