@@ -117,19 +117,18 @@ class TestTokenRefresh:
         client._client.close()
 
     def test_401_retry_calls_on_unauthorized(self):
-        """_request retries once after 401 by calling on_unauthorized callback."""
+        """_request retries once after 401 by calling on_unauthorized with the rejected token."""
         import httpx
         from integrations.hevy.client import HevyClient
 
-        refresh_called = []
+        received_failed = []
 
-        def fake_unauth():
-            refresh_called.append(True)
+        def fake_unauth(failed: str) -> str:
+            received_failed.append(failed)
             return "new-token"
 
         client = HevyClient(access_token="old-token", on_unauthorized=fake_unauth)
 
-        # First response: 401; second: 200
         resp_401 = MagicMock(spec=httpx.Response)
         resp_401.status_code = 401
         resp_200 = MagicMock(spec=httpx.Response)
@@ -139,8 +138,27 @@ class TestTokenRefresh:
         with patch.object(client._client, "request", side_effect=[resp_401, resp_200]):
             result = client._request("GET", "/v1/workouts")
 
-        assert len(refresh_called) == 1
+        assert received_failed == ["old-token"]
         assert result is resp_200
+        client._client.close()
+
+    def test_second_401_after_refresh_raises_reauth_required(self):
+        """If the retry after token refresh also returns 401, raise HevyReauthRequired."""
+        import httpx
+        from integrations.hevy.client import HevyClient, HevyReauthRequired
+
+        def fake_unauth(failed: str) -> str:
+            return "new-token"  # refresh "succeeds" but new token is also invalid
+
+        client = HevyClient(access_token="old-token", on_unauthorized=fake_unauth)
+
+        resp_401 = MagicMock(spec=httpx.Response)
+        resp_401.status_code = 401
+
+        with patch.object(client._client, "request", side_effect=[resp_401, resp_401]):
+            with pytest.raises(HevyReauthRequired):
+                client._request("GET", "/v1/workouts")
+
         client._client.close()
 
 
@@ -203,8 +221,8 @@ class TestCreateWorkoutRetries:
 
         refresh_called = []
 
-        def fake_unauth():
-            refresh_called.append(True)
+        def fake_unauth(failed: str) -> str:
+            refresh_called.append(failed)
             return "new-token"
 
         client = HevyClient(access_token="old-token", on_unauthorized=fake_unauth)
@@ -231,13 +249,12 @@ class TestCreateWorkoutRetries:
 # ---------------------------------------------------------------------------
 
 class TestConcurrentRefreshNoop:
-    def test_skips_refresh_when_token_already_refreshed(self, db):
-        """If another process already refreshed the token, _refresh_hevy_token returns current token."""
+    def test_proactive_skips_when_token_already_refreshed(self, db):
+        """Proactive path: skip refresh if another process already refreshed (expiry receded)."""
         from services.encryption import encrypt_token
         from integrations.hevy.client import _refresh_hevy_token
 
         user_id = db._test_ids["user_id"]
-        # Token that is NOT near expiry (10 hours from now)
         far_future = datetime.now(timezone.utc) + timedelta(hours=10)
 
         with patch.dict(os.environ, _TOKEN_ENV):
@@ -257,9 +274,74 @@ class TestConcurrentRefreshNoop:
              patch("integrations.hevy.client.httpx.post") as mock_post:
             result = _refresh_hevy_token(user_id, "stale-hint")
 
-        # httpx.post must NOT have been called — we skipped the refresh
         mock_post.assert_not_called()
         assert result == "already-fresh"
+
+    def test_401_path_refreshes_with_far_future_expiry(self, db):
+        """401 path: refresh even if token_expires_at is far in the future."""
+        from services.encryption import encrypt_token
+        from integrations.hevy.client import _refresh_hevy_token
+
+        user_id = db._test_ids["user_id"]
+        far_future = datetime.now(timezone.utc) + timedelta(hours=10)
+
+        with patch.dict(os.environ, _TOKEN_ENV):
+            enc_access = encrypt_token("current-token")
+            enc_refresh = encrypt_token("refresh-tok")
+
+        db.execute(
+            "INSERT INTO user_integrations (user_id, source, auth_type, access_token, refresh_token, token_expires_at) "
+            "VALUES (%s, 'hevy', 'oauth', %s, %s, %s) "
+            "ON CONFLICT (user_id, source) DO UPDATE SET "
+            "   access_token = EXCLUDED.access_token, "
+            "   refresh_token = EXCLUDED.refresh_token, "
+            "   token_expires_at = EXCLUDED.token_expires_at",
+            (user_id, enc_access, enc_refresh, far_future),
+        )
+
+        new_tokens = {"access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600}
+
+        with patch.dict(os.environ, {**_TOKEN_ENV, "HEVY_CLIENT_ID": "cid", "HEVY_CLIENT_SECRET": "csecret"}), \
+             patch("integrations.hevy.client.httpx.post") as mock_post, \
+             patch.object(db, "commit"):
+            mock_resp = MagicMock()
+            mock_resp.json.return_value = new_tokens
+            mock_resp.raise_for_status = MagicMock()
+            mock_post.return_value = mock_resp
+
+            result = _refresh_hevy_token(user_id, "refresh-tok", failed_token="current-token")
+
+        mock_post.assert_called_once()
+        assert result == "new-access"
+
+    def test_401_path_skips_when_token_already_changed(self, db):
+        """401 path: skip refresh if DB already has a different token (concurrent refresh won)."""
+        from services.encryption import encrypt_token
+        from integrations.hevy.client import _refresh_hevy_token
+
+        user_id = db._test_ids["user_id"]
+        far_future = datetime.now(timezone.utc) + timedelta(hours=10)
+
+        with patch.dict(os.environ, _TOKEN_ENV):
+            enc_new = encrypt_token("already-new-token")
+
+        db.execute(
+            "INSERT INTO user_integrations (user_id, source, auth_type, access_token, refresh_token, token_expires_at) "
+            "VALUES (%s, 'hevy', 'oauth', %s, %s, %s) "
+            "ON CONFLICT (user_id, source) DO UPDATE SET "
+            "   access_token = EXCLUDED.access_token, "
+            "   refresh_token = EXCLUDED.refresh_token, "
+            "   token_expires_at = EXCLUDED.token_expires_at",
+            (user_id, enc_new, enc_new, far_future),
+        )
+
+        with patch.dict(os.environ, _TOKEN_ENV), \
+             patch("integrations.hevy.client.httpx.post") as mock_post:
+            # Pass the OLD token as failed_token — DB has a different (new) token now
+            result = _refresh_hevy_token(user_id, "hint", failed_token="old-stale-token")
+
+        mock_post.assert_not_called()
+        assert result == "already-new-token"
 
 
 # ---------------------------------------------------------------------------

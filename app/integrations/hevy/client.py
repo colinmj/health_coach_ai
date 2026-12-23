@@ -29,7 +29,7 @@ class HevyClient:
         *,
         api_key: str | None = None,
         access_token: str | None = None,
-        on_unauthorized: Callable[[], str] | None = None,
+        on_unauthorized: Callable[[str], str] | None = None,
     ) -> None:
         if api_key:
             headers: dict[str, str] = {"api-key": api_key}
@@ -43,9 +43,12 @@ class HevyClient:
     def _request(self, method: str, path: str, **kwargs) -> httpx.Response:
         resp = self._client.request(method, path, **kwargs)
         if resp.status_code == 401 and self._on_unauthorized is not None:
-            new_token = self._on_unauthorized()
+            failed = self._client.headers.get("Authorization", "").removeprefix("Bearer ")
+            new_token = self._on_unauthorized(failed)
             self._client.headers["Authorization"] = f"Bearer {new_token}"
             resp = self._client.request(method, path, **kwargs)
+            if resp.status_code == 401:
+                raise HevyReauthRequired("Hevy access token is invalid even after refresh — please reconnect.")
         resp.raise_for_status()
         return resp
 
@@ -135,8 +138,13 @@ def _needs_refresh(token_expires_at: "datetime | str | None") -> bool:
     return (token_expires_at - datetime.now(timezone.utc)).total_seconds() < 300
 
 
-def _refresh_hevy_token(user_id: int, refresh_token_hint: str) -> str:
-    """Refresh Hevy OAuth token with SELECT FOR UPDATE to prevent concurrent double-refresh."""
+def _refresh_hevy_token(user_id: int, refresh_token_hint: str, *, failed_token: str | None = None) -> str:
+    """Refresh Hevy OAuth token with SELECT FOR UPDATE to prevent concurrent double-refresh.
+
+    failed_token: set on the 401 path — the rejected bearer token. Skip refresh if the DB
+    already holds a different token (another process already refreshed). When None (proactive
+    path), skip only if the token is no longer near expiry.
+    """
     with get_connection() as conn:
         row = conn.execute(
             "SELECT access_token, refresh_token, token_expires_at "
@@ -147,9 +155,16 @@ def _refresh_hevy_token(user_id: int, refresh_token_hint: str) -> str:
         if not row:
             raise RuntimeError("Hevy integration not found")
 
-        # Another process refreshed while we waited for the lock — return current token
-        if not _needs_refresh(row["token_expires_at"]):
-            return decrypt_token(row["access_token"])
+        current_access = decrypt_token(row["access_token"])
+
+        if failed_token is None:
+            # Proactive path: skip if another process already refreshed (expiry receded)
+            if not _needs_refresh(row["token_expires_at"]):
+                return current_access
+        else:
+            # 401 path: skip if the token in DB already differs from what was rejected
+            if current_access != failed_token:
+                return current_access
 
         refresh_token = decrypt_token(row["refresh_token"]) or refresh_token_hint
 
@@ -217,13 +232,12 @@ def get_hevy_client(user_id: int) -> HevyClient:
     if _needs_refresh(row["token_expires_at"]):
         access_token = _refresh_hevy_token(user_id, refresh_token)
 
-    def _on_unauth() -> str:
-        # Fetch latest refresh token from DB (may have been updated by a concurrent refresh)
+    def _on_unauth(failed: str) -> str:
         with get_connection() as c:
             r = c.execute(
                 "SELECT refresh_token FROM user_integrations WHERE user_id = %s AND source = 'hevy'",
                 (user_id,),
             ).fetchone()
-        return _refresh_hevy_token(user_id, decrypt_token(r["refresh_token"]))
+        return _refresh_hevy_token(user_id, decrypt_token(r["refresh_token"]), failed_token=failed)
 
     return HevyClient(access_token=access_token, on_unauthorized=_on_unauth)
