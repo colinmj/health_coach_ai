@@ -16,7 +16,8 @@ import psycopg
 from dotenv import load_dotenv
 
 from integrations.withings.client import WithingsClient
-from db.schema import get_connection, get_request_user_id, set_current_user_id, get_cli_user_id, init_db
+from db.connection import get_connection, init_db
+from db.context import get_request_user_id, set_current_user_id, get_cli_user_id
 from integrations.utils import get_integration_tokens, get_last_synced_at, save_integration_tokens, update_last_synced_at
 
 load_dotenv()

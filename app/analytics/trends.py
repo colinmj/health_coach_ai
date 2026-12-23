@@ -7,7 +7,7 @@ Returns a markdown block; returns an empty string if no data is available.
 from datetime import date, timedelta
 from typing import Any, cast
 
-from db.schema import get_connection
+from db.connection import get_connection
 
 
 def _arrow(now, prev, lower_is_better: bool = False) -> str:

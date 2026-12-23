@@ -53,7 +53,7 @@ def test_trends_block_includes_nutrition(db):
 
 def test_trends_block_empty_for_no_data(db):
     """A user with no data at all should get an empty string."""
-    from db.schema import get_connection
+    from db.connection import get_connection
     # Use a user_id that has no rows
     result = trends.build_trends_block(user_id=99999, as_of=AS_OF)
     assert result == ""

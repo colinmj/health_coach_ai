@@ -1,7 +1,7 @@
 """Tests for pure functions in sync/hevy.py."""
 
 import pytest
-from sync.hevy import epley_1rm, tag_performance
+from integrations.hevy.sync import epley_1rm, tag_performance
 
 
 # ---------------------------------------------------------------------------

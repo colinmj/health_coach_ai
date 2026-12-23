@@ -4,7 +4,7 @@ import analytics.goals as goals_analytics
 import analytics.trends as trends_analytics
 from agent.tools._config import build_source_map
 from agent import sessions
-from db.schema import get_connection
+from db.connection import get_connection
 
 
 def _fetch_compliance_map(user_id: int) -> dict:

@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 
-from db.schema import get_connection
+from db.connection import get_connection
 
 SYNC_THROTTLE_MINUTES = 5
 

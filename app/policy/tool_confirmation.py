@@ -29,7 +29,8 @@ from typing import Any
 
 from policy.tiers import COOLDOWNS
 from policy.tool_limits import record_tool_invocation
-from db.schema import get_connection, get_request_user_id
+from db.connection import get_connection
+from db.context import get_request_user_id
 
 logger = logging.getLogger(__name__)
 

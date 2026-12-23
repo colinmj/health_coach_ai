@@ -2,10 +2,11 @@ import json
 
 from langchain_core.tools import tool
 
-from api.feature_gates import Feature, check_tool_feature
-from api.tool_confirmation import check_confirmation, fingerprint, record_invocation
-from db.schema import get_connection, get_request_user_id
-from sync.bloodwork import get_biomarkers as _get_biomarkers
+from policy.feature_gates import Feature, check_tool_feature
+from policy.tool_confirmation import check_confirmation, fingerprint, record_invocation
+from db.connection import get_connection
+from db.context import get_request_user_id
+from features.bloodwork.extraction import get_biomarkers as _get_biomarkers
 
 
 @tool

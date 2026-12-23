@@ -16,8 +16,8 @@ from psycopg.rows import dict_row
 import pytest
 from dotenv import load_dotenv
 
-import db.schema as schema
-from db.schema import init_db
+import db.connection as schema
+from db.connection import init_db
 
 load_dotenv()
 
@@ -63,7 +63,7 @@ def db():
     # reference to the original function and would create real connections that
     # block on the TRUNCATE's AccessExclusiveLock.
     _modules = [
-        "db.schema",
+        "db.connection",
         "analytics.hevy",
         "analytics.whoop",
         "analytics.withings",

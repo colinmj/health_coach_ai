@@ -18,7 +18,8 @@ import pytest
 
 import analytics.correlations as corr
 from agent.tools import correlations as corr_tools
-from db.schema import get_connection, set_current_user_id
+from db.connection import get_connection
+from db.context import set_current_user_id
 
 # Dates chosen to be far from any real data in the dev database.
 _DATE = "2020-01-15"       # workout / body measurement / nutrition date

@@ -3,7 +3,7 @@ import json
 from langchain_core.tools import tool
 
 import analytics.correlations as corr
-from db.schema import get_request_user_id
+from db.context import get_request_user_id
 
 
 @tool

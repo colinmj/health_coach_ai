@@ -20,8 +20,8 @@ import os
 import stripe
 from fastapi import APIRouter, HTTPException, Request
 
-from api.tiers import STRIPE_PRICE_TO_TIER
-from db.schema import get_connection
+from policy.tiers import STRIPE_PRICE_TO_TIER
+from db.connection import get_connection
 
 logger = logging.getLogger(__name__)
 

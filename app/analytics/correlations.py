@@ -1,6 +1,6 @@
 import datetime
 
-from db.schema import get_connection
+from db.connection import get_connection
 
 
 def get_hrv_vs_performance(

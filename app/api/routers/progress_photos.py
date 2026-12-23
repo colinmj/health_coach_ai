@@ -13,10 +13,10 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from api.auth import get_current_user_id
-from api.feature_gates import require_feature
-from api.tiers import Feature
-from clients.r2 import get_r2_client
-from db.schema import get_connection
+from policy.feature_gates import require_feature
+from policy.tiers import Feature
+from services.storage import get_r2_client
+from db.connection import get_connection
 
 pillow_heif.register_heif_opener()
 

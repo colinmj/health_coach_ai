@@ -2,8 +2,8 @@ import json
 
 from langchain_core.tools import tool
 
-from api.feature_gates import Feature, check_tool_feature
-from api.tool_confirmation import check_confirmation, fingerprint, record_invocation
+from policy.feature_gates import Feature, check_tool_feature
+from policy.tool_confirmation import check_confirmation, fingerprint, record_invocation
 from services import regression_service
 
 

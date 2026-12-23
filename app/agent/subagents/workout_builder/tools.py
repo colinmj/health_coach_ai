@@ -10,9 +10,10 @@ from datetime import date, datetime, timedelta, timezone
 
 from langchain_core.tools import tool
 
-from clients.hevy import HevyClient
-from db.schema import get_connection, get_request_user_id
-from sync.utils import get_integration_tokens
+from integrations.hevy.client import HevyClient
+from db.connection import get_connection
+from db.context import get_request_user_id
+from integrations.utils import get_integration_tokens
 
 _VALID_GOAL_TYPES = {"cut", "bulk", "recomp", "strength", "athletic"}
 _VALID_PROGRAM_TYPES = {"hevy", "manual"}

@@ -9,7 +9,7 @@ All functions return list[dict] for consumption by agent tools.
 
 import json
 
-from db.schema import get_connection
+from db.connection import get_connection
 
 
 def get_form_progression(user_id: int, exercise_name: str) -> list[dict]:

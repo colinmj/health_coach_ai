@@ -19,7 +19,7 @@ from langchain_core.outputs import LLMResult
 
 from api.auth import get_current_user_id
 from policy.tiers import TIERS
-from db.schema import get_connection
+from db.connection import get_connection
 
 logger = logging.getLogger(__name__)
 

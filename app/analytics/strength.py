@@ -4,7 +4,7 @@ All functions query the manual_workouts/manual_exercises/manual_sets tables
 and return list[dict] for consumption by agent tools.
 """
 
-from db.schema import get_connection
+from db.connection import get_connection
 
 
 def get_exercise_list(user_id: int) -> list[dict]:

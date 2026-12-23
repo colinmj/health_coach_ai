@@ -10,7 +10,8 @@ from langchain_core.tools import tool
 
 import analytics.goals as goals_analytics
 import analytics.compliance as compliance_analytics
-from db.schema import get_connection, get_request_user_id
+from db.connection import get_connection
+from db.context import get_request_user_id
 from agent.tools._config import _DOMAIN_ALLOWLIST, _CONFIDENCE_RANK, DEFAULT_SOURCES, build_source_map
 
 logger = logging.getLogger(__name__)

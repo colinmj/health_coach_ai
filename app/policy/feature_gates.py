@@ -16,7 +16,8 @@ from fastapi import Depends, HTTPException
 
 from api.auth import get_current_user_id
 from policy.tiers import FEATURE_MATRIX, FEATURE_MIN_TIER, Feature
-from db.schema import get_connection, get_request_user_id
+from db.connection import get_connection
+from db.context import get_request_user_id
 
 logger = logging.getLogger(__name__)
 

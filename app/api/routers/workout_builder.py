@@ -7,7 +7,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, field_validator
 
 from api.auth import get_current_user_id
-from db.schema import get_connection, set_current_user_id
+from db.connection import get_connection
+from db.context import set_current_user_id
 from agent.subagents.workout_builder import agent as workout_builder_agent
 from agent.subagents.workout_builder.tools import (
     _db_create_training_block,

@@ -1,4 +1,4 @@
-from db.schema import get_connection
+from db.connection import get_connection
 
 
 def get_active_goals(user_id: int) -> list[dict]:

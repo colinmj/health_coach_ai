@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 
 from api.auth import get_current_user_id
 from analytics.goals import get_goals_with_actions
-from db.schema import get_connection
+from db.connection import get_connection
 
 router = APIRouter(prefix="/goals", tags=["goals"])
 

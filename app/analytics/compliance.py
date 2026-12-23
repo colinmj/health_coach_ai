@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from db.schema import get_connection
+from db.connection import get_connection
 from analytics.goals import get_goals_with_actions
 from db.queries.metrics import fetch_all_metrics
 

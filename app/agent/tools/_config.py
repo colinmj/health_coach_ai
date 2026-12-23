@@ -1,6 +1,6 @@
 """Shared constants and helpers for the tools package."""
 
-from db.schema import get_connection
+from db.connection import get_connection
 
 _DOMAIN_ALLOWLIST = {"strength", "recovery", "body_composition", "nutrition"}
 _CONFIDENCE_RANK = {"strong": 2, "moderate": 1}

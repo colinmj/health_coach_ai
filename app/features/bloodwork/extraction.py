@@ -5,7 +5,7 @@ import time
 
 import anthropic
 
-from db.schema import get_connection
+from db.connection import get_connection
 from services.encryption import decrypt, encrypt
 
 EXTRACTION_PROMPT = """You are extracting structured biomarker data from a lab report.

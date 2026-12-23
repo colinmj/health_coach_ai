@@ -13,8 +13,8 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends
 
 from api.auth import get_current_user_id
-from api.feature_gates import get_user_tier, has_feature
-from api.tiers import (
+from policy.feature_gates import get_user_tier, has_feature
+from policy.tiers import (
     COOLDOWNS,
     FEATURE_MATRIX,
     FEATURE_MIN_TIER,
@@ -24,7 +24,7 @@ from api.tiers import (
     Feature,
     tier_index,
 )
-from db.schema import get_connection
+from db.connection import get_connection
 
 router = APIRouter(prefix="/user", tags=["user"])
 

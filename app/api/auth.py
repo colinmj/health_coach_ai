@@ -14,7 +14,8 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 
-from db.schema import get_connection, set_current_user_id
+from db.connection import get_connection
+from db.context import set_current_user_id
 
 logger = logging.getLogger(__name__)
 

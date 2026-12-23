@@ -15,8 +15,8 @@ from agent.followups import _generate_followups
 from agent.tools import build_tools
 from agent.tools._config import build_source_map
 from agent import sessions
-from api.tool_confirmation import ConfirmationRequired, get_pending_confirmation, set_confirmed
-from db.schema import get_request_user_id, set_current_user_id
+from policy.tool_confirmation import ConfirmationRequired, get_pending_confirmation, set_confirmed
+from db.context import get_request_user_id, set_current_user_id
 
 load_dotenv()
 
@@ -195,7 +195,7 @@ async def astream_run(
 
 if __name__ == "__main__":
     import sys
-    from db.schema import get_cli_user_id
+    from db.context import get_cli_user_id
 
     set_current_user_id(get_cli_user_id())
 

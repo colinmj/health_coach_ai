@@ -3,7 +3,8 @@ import json
 from langchain_core.tools import tool
 
 import analytics.form_analysis as form_analytics
-from db.schema import get_connection, get_request_user_id
+from db.connection import get_connection
+from db.context import get_request_user_id
 
 
 @tool

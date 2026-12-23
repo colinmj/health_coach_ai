@@ -26,7 +26,7 @@ from agent.subagents.workout_builder.tools import (
 )
 from agent.tools.strength import get_exercise_list, get_exercise_prs
 from agent.tools.recovery import get_recovery
-from db.schema import get_request_user_id, set_current_user_id
+from db.context import get_request_user_id, set_current_user_id
 
 load_dotenv()
 

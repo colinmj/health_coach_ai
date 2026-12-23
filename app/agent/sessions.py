@@ -9,7 +9,7 @@ import json
 
 from langchain_core.messages import messages_to_dict, messages_from_dict, HumanMessage, ToolMessage
 
-from db.schema import get_connection
+from db.connection import get_connection
 
 
 def create_session(user_id: int, title: str, session_type: str = "chat") -> int:

@@ -12,17 +12,17 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from pydantic import BaseModel
 
 from api.auth import get_current_user_id
-from db.schema import get_connection
-from sync.hevy_manual import (
+from db.connection import get_connection
+from features.workout_logging.hevy_manual import (
     WorkoutValidationError,
     build_hevy_workout,
     create_on_hevy,
     match_exercises,
     store_hevy_workout,
 )
-from sync.hevy_templates import ensure_templates, search_templates
-from sync.manual_workout import parse_workout_input
-from sync.utils import get_integration_tokens
+from integrations.hevy.templates import ensure_templates, search_templates
+from features.workout_logging.manual import parse_workout_input
+from integrations.utils import get_integration_tokens
 
 logger = logging.getLogger(__name__)
 

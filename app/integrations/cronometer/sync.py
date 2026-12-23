@@ -12,7 +12,8 @@ import os
 import sys
 from pathlib import Path
 
-from db.schema import get_connection, get_request_user_id, set_current_user_id, get_cli_user_id, init_db
+from db.connection import get_connection, init_db
+from db.context import get_request_user_id, set_current_user_id, get_cli_user_id
 
 # Maps CSV header → DB column name
 _COLUMN_MAP = {

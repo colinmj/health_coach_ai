@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 
 from policy.tiers import TOOL_LIMITS
-from db.schema import get_connection
+from db.connection import get_connection
 
 logger = logging.getLogger(__name__)
 

@@ -11,8 +11,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from api.auth import get_current_user_id
-from db.schema import get_connection
-from sync.manual_workout import parse_workout_input, save_manual_workout
+from db.connection import get_connection
+from features.workout_logging.manual import parse_workout_input, save_manual_workout
 
 router = APIRouter(prefix="/manual-workout", tags=["manual-workout"])
 

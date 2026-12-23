@@ -5,23 +5,23 @@ import anthropic
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 
 from api.auth import get_current_user_id
-from db.schema import get_connection
-from sync.utils import needs_sync
-from sync.hevy import sync_workouts
-from sync.whoop import sync_whoop
-from sync.withings import sync_withings
-# DISABLED: from sync.oura import sync_oura
-from sync.cronometer import auto_sync_csv
-# DISABLED: from sync.strong import sync_strong_csv
-# DISABLED: from sync.apple_health import sync_apple_health_xml
-from sync.bloodwork import extract_biomarkers, upsert_biomarkers
-from sync.form_analysis import SUPPORTED_EXERCISES, analyze_video, save_form_analysis
+from db.connection import get_connection
+from integrations.utils import needs_sync
+from integrations.hevy.sync import sync_workouts
+from integrations.whoop.sync import sync_whoop
+from integrations.withings.sync import sync_withings
+# DISABLED: from integrations.oura.sync import sync_oura
+from integrations.cronometer.sync import auto_sync_csv
+# DISABLED: from integrations.strong.sync import sync_strong_csv
+# DISABLED: from integrations.apple_health.sync import sync_apple_health_xml
+from features.bloodwork.extraction import extract_biomarkers, upsert_biomarkers
+from features.form_analysis.analysis import SUPPORTED_EXERCISES, analyze_video, save_form_analysis
 
 router = APIRouter(prefix="/sync", tags=["sync"])
 
 
 def _run_pending_syncs(user_id: int) -> None:
-    from db.schema import set_current_user_id
+    from db.context import set_current_user_id
     set_current_user_id(user_id)
 
     with get_connection() as conn:
