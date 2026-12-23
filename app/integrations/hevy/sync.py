@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 from integrations.hevy.client import get_hevy_client
 from db.connection import get_connection, init_db
 from db.context import get_request_user_id, set_current_user_id, get_cli_user_id
-from integrations.utils import get_last_synced_at, update_last_synced_at
+from integrations.credentials import get_last_synced_at, update_last_synced_at
 
 load_dotenv()
 

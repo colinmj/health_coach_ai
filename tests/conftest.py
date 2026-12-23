@@ -80,6 +80,7 @@ def db():
         "agent.sessions",
         "features.goals.service",
         "features.profile.service",
+        "integrations.credentials",
         "db.queries.metrics",
         "integrations.hevy.client",
         "integrations.hevy.sync",

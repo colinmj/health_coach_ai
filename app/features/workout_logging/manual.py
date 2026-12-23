@@ -14,7 +14,6 @@ from datetime import date
 
 import anthropic
 
-from integrations.utils import epley_1rm, tag_performance
 
 _PARSE_PROMPT = """You are a fitness data extractor. Extract the workout details from the provided text or image.
 
@@ -52,6 +51,39 @@ Rules:
 
 LB_TO_KG = 0.45359237
 _LBS_ALIASES = {"lb", "lbs", "pound", "pounds", "#"}
+
+
+
+# Only save_manual_workout uses these; they leave with the legacy manual-workout path.
+def epley_1rm(weight_kg: float | None, reps: int | None) -> float | None:
+    """Epley formula: weight × (1 + reps/30). Returns None if inputs missing."""
+    if not weight_kg or not reps:
+        return None
+    if reps == 1:
+        return round(weight_kg, 2)
+    return round(weight_kg * (1 + reps / 30), 2)
+
+
+def tag_performance(
+    current_1rm: float | None,
+    prev_best: float | None,
+    all_time_best: float | None,
+) -> str:
+    """Assign PR/Better/Neutral/Worse tag."""
+    if current_1rm is None:
+        return "Neutral"
+    if all_time_best is None:
+        return "Baseline"  # First time ever logging this exercise
+    if current_1rm > all_time_best:
+        return "PR"
+    if prev_best is None:
+        return "Neutral"
+    ratio = current_1rm / prev_best
+    if ratio > 1.025:
+        return "Better"
+    if ratio < 0.975:
+        return "Worse"
+    return "Neutral"
 
 
 def _normalize_unit(raw: object, default: str) -> str:

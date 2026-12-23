@@ -6,7 +6,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 
 from api.auth import get_current_user_id
 from db.connection import get_connection
-from integrations.utils import needs_sync
+from integrations.catalog import SOURCE_META
+from integrations.credentials import needs_sync
 from integrations.hevy.sync import sync_workouts
 from integrations.whoop.sync import sync_whoop
 from integrations.withings.sync import sync_withings
@@ -213,7 +214,6 @@ def list_form_analyses(user_id: int = Depends(get_current_user_id)) -> list[dict
 
 @router.get("/status")
 def sync_status(user_id: int = Depends(get_current_user_id)) -> list[dict]:
-    from api.routers.integrations import _SOURCE_META
     with get_connection() as conn:
         rows = conn.execute(
             """
@@ -229,7 +229,7 @@ def sync_status(user_id: int = Depends(get_current_user_id)) -> list[dict]:
 
     result = []
     for row in rows:
-        meta = _SOURCE_META.get(row["source"], {})
+        meta = SOURCE_META.get(row["source"], {})
         result.append({
             **dict(row),
             "data_types": meta.get("data_types", []),
