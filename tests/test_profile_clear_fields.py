@@ -13,7 +13,7 @@ def test_empty_text_is_written_not_skipped():
     def _get_conn():
         yield conn
 
-    with patch("api.routers.profile.get_connection", _get_conn):
+    with patch("features.profile.service.get_connection", _get_conn):
         assert update_profile(ProfileUpdate(injuries="", health_conditions=""), user_id=1) == {"updated": True}
 
     sql, values = conn.execute.call_args.args

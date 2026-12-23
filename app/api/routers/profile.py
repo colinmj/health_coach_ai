@@ -2,21 +2,17 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, field_validator
 
 from api.auth import get_current_user_id
-from db.connection import get_connection
+from features.profile import service as profile_service
 
 router = APIRouter(prefix="/profile", tags=["profile"])
 
 
 @router.get("/")
 def get_profile(user_id: int = Depends(get_current_user_id)) -> dict:
-    with get_connection() as conn:
-        row = conn.execute(
-            "SELECT email, name, date_of_birth, sex, height_cm, units, training_iq, injuries, health_conditions, workout_source FROM users WHERE id = %s",
-            (user_id,),
-        ).fetchone()
-    if row is None:
+    profile = profile_service.get_profile(user_id)
+    if profile is None:
         raise HTTPException(status_code=404, detail="User not found")
-    return dict(row)
+    return profile
 
 
 _VALID_TRAINING_IQ = {"beginner", "novice", "intermediate", "advanced", "elite"}
@@ -59,17 +55,4 @@ def update_profile(
     body: ProfileUpdate,
     user_id: int = Depends(get_current_user_id),
 ) -> dict:
-    updates = {k: v for k, v in body.model_dump().items() if v is not None}
-    if not updates:
-        return {"updated": False}
-
-    set_clause = ", ".join(f"{k} = %s" for k in updates)
-    values = list(updates.values()) + [user_id]
-
-    with get_connection() as conn:
-        conn.execute(
-            f"UPDATE users SET {set_clause}, updated_at = NOW() WHERE id = %s",  # noqa: S608
-            values,
-        )
-        conn.commit()
-    return {"updated": True}
+    return {"updated": profile_service.update_profile(user_id, body.model_dump())}
