@@ -5,6 +5,7 @@ import json
 from unittest.mock import patch
 
 import pytest
+from langchain_core.messages import AIMessage
 
 import agent.tools.goals as goal_tools
 from agent.context import _format_goals_lines
@@ -42,7 +43,10 @@ def create(db):
             patch.object(goal_tools, "ChatAnthropic") as llm_cls,
         ):
             llm = llm_cls.return_value.with_retry.return_value
-            llm.invoke.return_value.content = json.dumps({"actions": list(actions)})
+            llm.invoke.return_value = AIMessage(content=[
+                {"type": "thinking", "thinking": "", "signature": "sig"},
+                {"type": "text", "text": json.dumps({"actions": list(actions)})},
+            ])
             message = goal_tools.create_goal.invoke(
                 {"goal_text": "Reach 15% body fat", "domains": json.dumps(domains), **kwargs}
             )

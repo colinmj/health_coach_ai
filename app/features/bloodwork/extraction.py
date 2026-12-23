@@ -5,6 +5,7 @@ import time
 
 import anthropic
 
+from agent.models import EXTRACTION_MODEL, response_text
 from db.connection import get_connection
 from services.encryption import decrypt, encrypt
 
@@ -112,8 +113,9 @@ def extract_biomarkers(file_bytes: bytes, content_type: str) -> list[dict]:
     client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
 
     kwargs: dict = {
-        "model": "claude-opus-4-6",
-        "max_tokens": 4096,
+        "model": EXTRACTION_MODEL,
+        "max_tokens": 16000,
+        "output_config": {"effort": "medium"},
         "messages": [
             {
                 "role": "user",
@@ -137,7 +139,7 @@ def extract_biomarkers(file_bytes: bytes, content_type: str) -> list[dict]:
                 raise
             time.sleep(2 ** attempt)  # 1s, then 2s, then raise
 
-    raw = response.content[0].text.strip()
+    raw = response_text(response)
     # Strip accidental markdown fences
     if raw.startswith("```"):
         raw = raw.split("\n", 1)[1].rsplit("```", 1)[0].strip()

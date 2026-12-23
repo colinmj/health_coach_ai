@@ -98,9 +98,9 @@ def get_recent_workouts(
         JOIN hevy_exercises e ON e.workout_id  = w.id
         JOIN hevy_sets      s ON s.exercise_id = e.id
         WHERE w.id IN (
-            SELECT id FROM hevy_workouts
+            SELECT w.id FROM hevy_workouts w
             WHERE {where}
-            ORDER BY start_time DESC
+            ORDER BY w.start_time DESC
             LIMIT %s
         )
         ORDER BY w.start_time DESC, e.exercise_index, s.set_index

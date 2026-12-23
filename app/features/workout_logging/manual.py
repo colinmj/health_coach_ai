@@ -14,6 +14,7 @@ from datetime import date
 
 import anthropic
 
+from agent.models import EXTRACTION_MODEL, response_text
 
 _PARSE_PROMPT = """You are a fitness data extractor. Extract the workout details from the provided text or image.
 
@@ -160,8 +161,9 @@ def parse_workout_input(
     for attempt in range(_MAX_RETRIES):
         try:
             response = client.messages.create(
-                model="claude-sonnet-4-6",
-                max_tokens=1024,
+                model=EXTRACTION_MODEL,
+                max_tokens=4096,
+                output_config={"effort": "low"},
                 messages=[{"role": "user", "content": content}],
             )
             break
@@ -170,7 +172,7 @@ def parse_workout_input(
                 return {"exercises": [], "warnings": ["AI service is temporarily overloaded. Please try again."]}
             time.sleep(2 ** attempt)
 
-    raw = response.content[0].text.strip()
+    raw = response_text(response)
     if raw.startswith("```"):
         raw = raw.split("\n", 1)[1].rsplit("```", 1)[0].strip()
 

@@ -5,7 +5,8 @@ psycopg_pool
 pypdf>=4.0,<5
 beautifulsoup4>=4.12
 langchain-core
-langchain-anthropic
+langchain-anthropic>=1.9.3  # 1.4.x drops empty thinking blocks when streaming, which breaks tool calls
+anthropic>=0.120,<1
 langgraph
 pytest
 fastapi

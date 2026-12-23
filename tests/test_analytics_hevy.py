@@ -1,5 +1,7 @@
 """Tests for analytics/hevy.py query functions."""
 
+import pytest
+
 import analytics.hevy as hevy
 
 
@@ -81,3 +83,45 @@ class TestGetExerciseTemplateIds:
         by_id = {r["exercise_template_id"]: r for r in rows}
         assert by_id["bench-001"]["session_count"] == 2
         assert by_id["squat-001"]["session_count"] == 2
+
+
+def _add_workout(db, user_id, hevy_id, title, start):
+    workout_id = db.execute(
+        "INSERT INTO hevy_workouts (user_id, hevy_id, title, start_time) VALUES (%s, %s, %s, %s) RETURNING id",
+        (user_id, hevy_id, title, start),
+    ).fetchone()["id"]
+    exercise_id = db.execute(
+        "INSERT INTO hevy_exercises (workout_id, exercise_template_id, title, exercise_index) "
+        "VALUES (%s, 'row-001', 'Row', 0) RETURNING id",
+        (workout_id,),
+    ).fetchone()["id"]
+    db.execute(
+        "INSERT INTO hevy_sets (exercise_id, set_index, set_type, weight_kg, reps) VALUES (%s, 0, 'normal', 60, 8)",
+        (exercise_id,),
+    )
+
+
+@pytest.mark.parametrize("filters", [
+    {"since": "2024-01-10", "until": "2024-01-10"},
+    {"workout_title": "push", "until": "2024-01-12"},
+])
+def test_recent_workouts_applies_filters_before_limit(db, filters):
+    user_id = db._test_ids["user_id"]
+    _add_workout(db, user_id, "w3", "Pull Day", "2024-02-01T10:00:00")
+
+    rows = hevy.get_recent_workouts(user_id, n_workouts=1, **filters)
+
+    assert {str(r["workout_date"]) for r in rows} == {"2024-01-10"}
+    assert {r["exercise_title"] for r in rows} == {"Bench Press", "Squat"}
+
+
+def test_recent_workouts_ignores_other_users_when_limiting(db):
+    user_id = db._test_ids["user_id"]
+    other_id = db.execute(
+        "INSERT INTO users (email, name) VALUES ('other@localhost', 'Other') RETURNING id"
+    ).fetchone()["id"]
+    _add_workout(db, other_id, "o1", "Other Day", "2024-03-01T10:00:00")
+
+    rows = hevy.get_recent_workouts(user_id, n_workouts=1)
+
+    assert {str(r["workout_date"]) for r in rows} == {"2024-01-17"}

@@ -14,6 +14,7 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import AIMessageChunk, HumanMessage
 from langgraph.prebuilt import create_react_agent
 
+from agent.models import MAIN_MODEL
 from agent import sessions
 from agent.subagents.workout_builder.tools import (
     get_training_profile,
@@ -264,7 +265,10 @@ async def astream_run(
 
         prompt = WORKOUT_BUILDER_SYSTEM_PROMPT.format(today=today)
 
-        llm = ChatAnthropic(model_name="claude-sonnet-4-6", temperature=0, timeout=60, stop=None, max_retries=5)
+        llm = ChatAnthropic(
+            model_name=MAIN_MODEL, effort="medium", max_tokens=16000,
+            timeout=60, stop=None, max_retries=5,
+        )
         agent = create_react_agent(llm, build_workout_builder_tools(), prompt=prompt)
         input_messages = history + [HumanMessage(content=query)]
 

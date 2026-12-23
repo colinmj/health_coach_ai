@@ -12,6 +12,7 @@ import analytics.goals as goals_analytics
 import analytics.compliance as compliance_analytics
 from db.connection import get_connection
 from db.context import get_request_user_id
+from agent.models import FAST_MODEL
 from agent.tools._config import _DOMAIN_ALLOWLIST, _CONFIDENCE_RANK, DEFAULT_SOURCES, build_source_map
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,7 @@ def _generate_actions(user_id: int, goal_text: str) -> list[dict]:
     Returns only actions with a supported metric and an active data source, so the
     list may be empty. Raises json.JSONDecodeError if the LLM response is unparseable.
     """
-    llm = ChatAnthropic(model_name="claude-haiku-4-5-20251001", temperature=0, timeout=30, max_tokens=500, stop=None).with_retry(
+    llm = ChatAnthropic(model_name=FAST_MODEL, effort="low", timeout=30, max_tokens=2048, stop=None).with_retry(
         retry_if_exception_type=(AnthropicOverloadedError,),
         stop_after_attempt=3,
         wait_exponential_jitter=True,
@@ -56,7 +57,7 @@ def _generate_actions(user_id: int, goal_text: str) -> list[dict]:
         HumanMessage(content=f"Goal: {goal_text}\nActive insights: {insights_text}"),
     ], config={"callbacks": []})
     try:
-        content = str(protocol_resp.content)
+        content = str(protocol_resp.text)
         blocks = re.findall(r"```(?:json)?\s*([\s\S]*?)```", content)
         if blocks:
             content = blocks[-1].strip()
@@ -64,7 +65,7 @@ def _generate_actions(user_id: int, goal_text: str) -> list[dict]:
     except json.JSONDecodeError as exc:
         logger.error(
             "create_goal: failed to parse protocol LLM response. goal_text=%r raw=%r error=%s",
-            goal_text, protocol_resp.content, exc,
+            goal_text, protocol_resp.text, exc,
         )
         raise
 

@@ -19,6 +19,8 @@ import time
 
 import anthropic
 
+from agent.models import VISION_MODEL, response_text
+
 SUPPORTED_EXERCISES: set[str] = {
     "barbell_squat",
     "deadlift",
@@ -149,8 +151,9 @@ def analyze_video(file_bytes: bytes, exercise_name: str, conn) -> dict:
     for attempt in range(_MAX_RETRIES):
         try:
             response = client.messages.create(
-                model="claude-sonnet-4-6",
-                max_tokens=1024,
+                model=VISION_MODEL,
+                max_tokens=8000,
+                output_config={"effort": "medium"},
                 messages=[{"role": "user", "content": content}],
             )
             break
@@ -159,7 +162,7 @@ def analyze_video(file_bytes: bytes, exercise_name: str, conn) -> dict:
                 raise
             time.sleep(2 ** attempt)  # 1 s, then 2 s, then raise
 
-    raw = response.content[0].text.strip()
+    raw = response_text(response)
     if raw.startswith("```"):
         raw = raw.split("\n", 1)[1].rsplit("```", 1)[0].strip()
 

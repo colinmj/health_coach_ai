@@ -12,6 +12,7 @@ from langgraph.prebuilt import create_react_agent
 
 from agent.context import build_context_block
 from agent.followups import _generate_followups
+from agent.models import MAIN_MODEL
 from agent.tools import build_tools
 from agent.tools._config import build_source_map
 from agent import sessions
@@ -44,7 +45,10 @@ def run(query: str, session_id: int | None = None) -> tuple[str, int]:
     context = build_context_block(user_id, current_session_id=session_id, source_map=source_map)
     prompt = _SYSTEM_PROMPT_TEMPLATE.format(today=today, context=context)
 
-    llm = ChatAnthropic(model_name="claude-sonnet-4-6", temperature=0, timeout=60, stop=None, max_retries=5)
+    llm = ChatAnthropic(
+        model_name=MAIN_MODEL, effort="medium", max_tokens=16000,
+        timeout=60, stop=None, max_retries=5,
+    )
     agent = create_react_agent(llm, build_tools(source_map), prompt=prompt)
 
     input_messages = history + [HumanMessage(content=query)]
@@ -93,7 +97,10 @@ async def astream_run(
     context = build_context_block(user_id, current_session_id=session_id, source_map=source_map)
     prompt = _SYSTEM_PROMPT_TEMPLATE.format(today=today, context=context)
 
-    llm = ChatAnthropic(model_name="claude-sonnet-4-6", temperature=0, timeout=60, stop=None, max_retries=5)
+    llm = ChatAnthropic(
+        model_name=MAIN_MODEL, effort="medium", max_tokens=16000,
+        timeout=60, stop=None, max_retries=5,
+    )
     agent = create_react_agent(llm, build_tools(source_map), prompt=prompt)
     input_messages = history + [HumanMessage(content=query)]
 

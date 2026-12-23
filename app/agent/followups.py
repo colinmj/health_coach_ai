@@ -5,6 +5,8 @@ from anthropic._exceptions import OverloadedError as AnthropicOverloadedError
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from agent.models import FAST_MODEL
+
 logger = logging.getLogger(__name__)
 
 
@@ -12,7 +14,7 @@ async def _generate_followups(human_text: str, ai_text: str) -> list[str]:
     """Make a single non-streaming LLM call to generate 2-3 follow-up questions."""
     try:
         llm = ChatAnthropic(
-            model_name="claude-haiku-4-5-20251001", temperature=0, timeout=15, max_tokens=200
+            model_name=FAST_MODEL, effort="low", timeout=15, max_tokens=1024
         ).with_retry(
             retry_if_exception_type=(AnthropicOverloadedError,),
             stop_after_attempt=3,

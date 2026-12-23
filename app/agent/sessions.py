@@ -8,7 +8,7 @@ and fed back into create_react_agent as full history.
 import json
 
 from psycopg import sql
-from langchain_core.messages import messages_to_dict, messages_from_dict, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage, messages_from_dict, messages_to_dict
 
 from db.connection import get_connection
 
@@ -41,6 +41,27 @@ def _compress_history(messages: list, max_tool_chars: int = 1500) -> list:
     return compressed
 
 
+def _strip_thinking(messages: list) -> list:
+    """Remove thinking blocks from saved AI messages.
+
+    The API ties each thinking block to the exact conversation that produced it. History
+    is trimmed and truncated here and the system prompt is rebuilt every turn, so replaying
+    old blocks can be rejected with a 400. Within a turn, LangGraph keeps them intact.
+    """
+    stripped = []
+    for msg in messages:
+        if isinstance(msg, AIMessage) and isinstance(msg.content, list):
+            content = [
+                b for b in msg.content
+                if not (isinstance(b, dict) and b.get("type") in ("thinking", "redacted_thinking"))
+            ]
+            if not content and not msg.tool_calls:
+                continue
+            msg = msg.model_copy(update={"content": content})
+        stripped.append(msg)
+    return stripped
+
+
 _HISTORY_MESSAGE_LIMIT = 60  # ~15 ReAct turns (human + AI-plan + tool-result + AI-response per turn)
 
 
@@ -48,7 +69,8 @@ def load_messages(session_id: int) -> list:
     """Return recent messages for a session as LangChain message objects, ordered oldest-first.
 
     Caps at _HISTORY_MESSAGE_LIMIT to prevent input-token bloat on long sessions.
-    Tool message content is further truncated by _compress_history.
+    Tool message content is further truncated by _compress_history, and thinking blocks
+    are removed by _strip_thinking.
     """
     with get_connection() as conn:
         rows = conn.execute(
@@ -69,7 +91,7 @@ def load_messages(session_id: int) -> list:
             messages = messages[i:]
             break
 
-    return _compress_history(messages)
+    return _compress_history(_strip_thinking(messages))
 
 
 def append_messages(session_id: int, new_messages: list) -> None:

@@ -196,9 +196,9 @@ def get_recent_workouts(
         JOIN manual_exercises e ON e.workout_id  = w.id
         JOIN manual_sets      s ON s.exercise_id = e.id
         WHERE w.id IN (
-            SELECT id FROM manual_workouts
+            SELECT w.id FROM manual_workouts w
             WHERE {where}
-            ORDER BY start_time DESC
+            ORDER BY w.start_time DESC
             LIMIT %s
         )
         ORDER BY w.start_time DESC, e.exercise_index, s.set_index

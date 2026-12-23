@@ -16,6 +16,7 @@ from api.auth import get_current_user_id
 from api.deps import require_feature
 from policy.tiers import Feature
 from services.storage import get_r2_client
+from agent.models import VISION_MODEL
 from db.connection import get_connection
 
 pillow_heif.register_heif_opener()
@@ -104,7 +105,6 @@ def delete_progress_photo(photo_id: int, user_id: int = Depends(get_current_user
 
 PRESIGNED_URL_TTL = 900  # 15 minutes
 PAGE_LIMIT = 10
-MODEL = "claude-sonnet-4-6"
 
 _PROGRESSION_PROMPT = """You are Coach Donnie, an expert physique and body composition coach. \
 The user has shared {n} progress photos ordered from oldest to most recent (each labeled with its date).
@@ -211,7 +211,7 @@ async def analyze_progress_photos(
             VALUES (%s, %s, %s, 'pending')
             RETURNING id
             """,
-            (user_id, body.photo_ids, MODEL),
+            (user_id, body.photo_ids, VISION_MODEL),
         ).fetchone()["id"]
 
     async def generate():
@@ -231,13 +231,19 @@ async def analyze_progress_photos(
 
             client = anthropic.AsyncAnthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
             async with client.messages.stream(
-                model=MODEL,
-                max_tokens=1024,
+                model=VISION_MODEL,
+                max_tokens=8000,
+                output_config={"effort": "medium"},
                 messages=[{"role": "user", "content": content}],
             ) as stream:
                 async for text in stream.text_stream:
                     full_text.append(text)
                     yield f"data: {json.dumps({'type': 'token', 'text': text})}\n\n"
+                final = await stream.get_final_message()
+
+            # A refusal is a normal HTTP 200, so it has to be checked explicitly
+            if final.stop_reason == "refusal" or not "".join(full_text).strip():
+                raise RuntimeError("The AI couldn't analyse these photos. Please try again or choose different photos.")
 
             with get_connection() as conn:
                 conn.execute(

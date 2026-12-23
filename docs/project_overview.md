@@ -11,7 +11,7 @@ the LLM backbone.
 
 - **Backend:** Python, FastAPI, SQLite (raw SQL, no ORM)
 - **Frontend:** React + TypeScript
-- **Agent:** LangChain ReAct agent, Claude (claude-sonnet-4-6)
+- **Agent:** LangChain ReAct agent, Claude (models set in `app/agent/models.py`)
 - **Module structure:** /models, /repositories, /services, /tools, /sync
 
 ---
