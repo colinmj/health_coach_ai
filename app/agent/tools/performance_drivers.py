@@ -7,7 +7,7 @@ from policy.feature_gates import Feature, check_tool_feature
 from policy.tool_confirmation import check_confirmation, fingerprint, record_invocation
 from db.connection import get_connection
 from db.context import get_request_user_id
-from services import regression_service
+from analytics import regression as regression_service
 
 _X_COLS = [
     "hrv_rmssd_milli",

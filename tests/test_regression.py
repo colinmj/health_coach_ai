@@ -1,10 +1,10 @@
 import pytest
-from services.regression_service import (
+from analytics.regression import (
     assess_insight_confidence,
     generate_interpretation,
     run_regression,
 )
-from services.regression_service import (
+from analytics.regression import (
     generate_multi_interpretation,
     run_multiple_regression,
 )

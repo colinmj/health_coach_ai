@@ -23,7 +23,7 @@ from dotenv import load_dotenv
 
 from db.connection import get_connection, init_db
 from db.context import get_request_user_id, set_current_user_id, get_cli_user_id
-from integrations.activity_categories import classify_activity
+from integrations.common.activity_categories import classify_activity
 
 load_dotenv()
 
