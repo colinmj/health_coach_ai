@@ -73,6 +73,7 @@ def db():
         "analytics.compliance",
         "analytics.trends",
         "analytics.form_analysis",
+        "agent.context",
         "agent.tools",
         "agent.tools.goals",
         "agent.tools._config",

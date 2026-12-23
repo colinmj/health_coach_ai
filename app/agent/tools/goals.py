@@ -476,3 +476,36 @@ def update_training_iq(level: str) -> str:
         conn.execute("UPDATE users SET training_iq = %s WHERE id = %s", (level, user_id))
         conn.commit()
     return json.dumps({"updated": True, "training_iq": level})
+
+
+@tool
+def update_health_profile(field: str, new_text: str) -> str:
+    """Save a change to the injuries or health conditions in the user's profile.
+    Only call this after the user has explicitly confirmed the exact change.
+    field: 'injuries' (includes movement restrictions) or 'health_conditions'.
+    new_text: the COMPLETE new entry. It replaces the existing text, so repeat every item
+    that still applies, word for word. Pass an empty string only if nothing remains.
+    Returns the previous and updated text."""
+    # Column names can't be parameterised, so only these literal queries are reachable.
+    queries = {
+        "injuries": (
+            "SELECT injuries AS value FROM users WHERE id = %s FOR UPDATE",
+            "UPDATE users SET injuries = %s, updated_at = NOW() WHERE id = %s",
+        ),
+        "health_conditions": (
+            "SELECT health_conditions AS value FROM users WHERE id = %s FOR UPDATE",
+            "UPDATE users SET health_conditions = %s, updated_at = NOW() WHERE id = %s",
+        ),
+    }
+    if field not in queries:
+        return json.dumps({"error": f"Invalid field '{field}'. Must be one of: {', '.join(queries)}"})
+    select_sql, update_sql = queries[field]
+    updated = new_text.strip() or None
+    user_id = get_request_user_id()
+    # The pool's connection context manager commits on clean exit.
+    with get_connection() as conn:
+        row = conn.execute(select_sql, (user_id,)).fetchone()
+        if not row:
+            return json.dumps({"error": "User not found."})
+        conn.execute(update_sql, (updated, user_id))
+    return json.dumps({"updated": True, "field": field, "previous": row["value"], "current": updated})

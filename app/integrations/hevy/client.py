@@ -13,10 +13,14 @@ from typing import Iterator
 import httpx
 
 from db.connection import get_connection
-from services.encryption import decrypt_token
+from services.encryption import decrypt_token, encrypt_token
 
 _BASE_URL = "https://api.hevyapp.com"
 _PAGE_SIZE = 10
+
+
+class HevyReauthRequired(Exception):
+    """Raised when a Hevy OAuth token cannot be refreshed and the user must reconnect."""
 
 
 class HevyClient:
@@ -69,13 +73,7 @@ class HevyClient:
 
     def create_workout(self, workout: dict) -> dict:
         """POST a completed workout. Returns the created workout object."""
-        resp = self._client.post("/v1/workouts", json={"workout": workout})
-        if not resp.is_success:
-            raise httpx.HTTPStatusError(
-                f"{resp.status_code} from Hevy: {resp.text}",
-                request=resp.request,
-                response=resp,
-            )
+        resp = self._request("POST", "/v1/workouts", json={"workout": workout})
         created = resp.json().get("workout")
         if isinstance(created, list):
             created = created[0] if created else None
@@ -117,13 +115,7 @@ class HevyClient:
                 "exercises": exercises or [],
             }
         }
-        resp = self._client.post("/v1/routines", json=body)
-        if not resp.is_success:
-            raise httpx.HTTPStatusError(
-                f"{resp.status_code} from Hevy: {resp.text}",
-                request=resp.request,
-                response=resp,
-            )
+        resp = self._request("POST", "/v1/routines", json=body)
         return resp.json().get("routine", {})
 
     def __enter__(self) -> "HevyClient":
@@ -143,25 +135,63 @@ def _needs_refresh(token_expires_at: "datetime | str | None") -> bool:
     return (token_expires_at - datetime.now(timezone.utc)).total_seconds() < 300
 
 
-def _refresh_hevy_token(user_id: int, refresh_token: str) -> str:
-    from integrations.utils import save_integration_tokens  # local import to avoid circular
-    resp = httpx.post(
-        "https://hevy.com/api/token",
-        data={
-            "grant_type": "refresh_token",
-            "refresh_token": refresh_token,
-            "client_id": os.environ["HEVY_CLIENT_ID"],
-            "client_secret": os.environ["HEVY_CLIENT_SECRET"],
-        },
-    )
-    resp.raise_for_status()
-    tokens = resp.json()
-    new_access = tokens["access_token"]
-    new_refresh = tokens.get("refresh_token", refresh_token)
-    expires_at = None
-    if "expires_in" in tokens:
-        expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(tokens["expires_in"]))
-    save_integration_tokens(user_id, "hevy", new_access, new_refresh, token_expires_at=expires_at)
+def _refresh_hevy_token(user_id: int, refresh_token_hint: str) -> str:
+    """Refresh Hevy OAuth token with SELECT FOR UPDATE to prevent concurrent double-refresh."""
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT access_token, refresh_token, token_expires_at "
+            "FROM user_integrations WHERE user_id = %s AND source = 'hevy' FOR UPDATE",
+            (user_id,),
+        ).fetchone()
+
+        if not row:
+            raise RuntimeError("Hevy integration not found")
+
+        # Another process refreshed while we waited for the lock — return current token
+        if not _needs_refresh(row["token_expires_at"]):
+            return decrypt_token(row["access_token"])
+
+        refresh_token = decrypt_token(row["refresh_token"]) or refresh_token_hint
+
+        try:
+            token_resp = httpx.post(
+                "https://hevy.com/api/token",
+                data={
+                    "grant_type": "refresh_token",
+                    "refresh_token": refresh_token,
+                    "client_id": os.environ["HEVY_CLIENT_ID"],
+                    "client_secret": os.environ["HEVY_CLIENT_SECRET"],
+                },
+            )
+            token_resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (400, 401):
+                conn.execute(
+                    "UPDATE user_integrations SET needs_reauth = TRUE "
+                    "WHERE user_id = %s AND source = 'hevy'",
+                    (user_id,),
+                )
+                conn.commit()
+                raise HevyReauthRequired(
+                    "Hevy token refresh failed — please reconnect your account."
+                ) from exc
+            raise
+
+        tokens = token_resp.json()
+        new_access = tokens["access_token"]
+        new_refresh = tokens.get("refresh_token", refresh_token)
+        expires_at = None
+        if "expires_in" in tokens:
+            expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(tokens["expires_in"]))
+
+        conn.execute(
+            "UPDATE user_integrations "
+            "SET access_token = %s, refresh_token = %s, token_expires_at = %s, needs_reauth = FALSE "
+            "WHERE user_id = %s AND source = 'hevy'",
+            (encrypt_token(new_access), encrypt_token(new_refresh), expires_at, user_id),
+        )
+        conn.commit()
+
     return new_access
 
 

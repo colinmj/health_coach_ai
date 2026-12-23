@@ -57,10 +57,26 @@ def _fetch_user_profile(user_id: int) -> dict:
     """Return user profile fields used in system prompt construction."""
     with get_connection() as conn:
         row = conn.execute(
-            "SELECT name, units, date_of_birth, sex, height_cm, training_iq, workout_source FROM users WHERE id = %s",
+            """
+            SELECT name, units, date_of_birth, sex, height_cm, training_iq,
+                   injuries, health_conditions, workout_source
+            FROM users WHERE id = %s
+            """,
             (user_id,),
         ).fetchone()
     return dict(row) if row else {}
+
+
+def _format_health_lines(profile: dict) -> list[str]:
+    """Render free-text injuries and health conditions as single-line profile entries."""
+    return [
+        # Collapse whitespace so multi-line input can't break the block's markdown structure.
+        f"- {label}: {' '.join((profile.get(key) or '').split()) or 'not specified'}"
+        for key, label in (
+            ("injuries", "Injuries / movement restrictions"),
+            ("health_conditions", "Health conditions"),
+        )
+    ]
 
 
 def build_context_block(user_id: int, current_session_id: int | None = None, source_map: dict | None = None) -> str:
@@ -102,6 +118,7 @@ def build_context_block(user_id: int, current_session_id: int | None = None, sou
     if profile.get("height_cm"):
         profile_lines.append(f"- Height: {profile['height_cm']} cm")
     profile_lines.append(f"- Training IQ: {profile.get('training_iq') or 'not set'}")
+    profile_lines.extend(_format_health_lines(profile))
     workout_source = profile.get("workout_source") or "hevy"
     profile_lines.append(f"- Workout logging: {workout_source}")
 

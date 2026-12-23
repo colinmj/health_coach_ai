@@ -218,7 +218,8 @@ def sync_status(user_id: int = Depends(get_current_user_id)) -> list[dict]:
         rows = conn.execute(
             """
             SELECT source, auth_type, last_synced_at, is_active,
-                   (access_token IS NOT NULL) AS authorized
+                   (access_token IS NOT NULL) AS authorized,
+                   needs_reauth
             FROM user_integrations
             WHERE user_id = %s
             ORDER BY source

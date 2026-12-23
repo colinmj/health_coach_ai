@@ -158,10 +158,12 @@ def oauth_callback(provider: str, code: str, state: str):
                 (user_id, source, auth_type, access_token, refresh_token, token_expires_at, external_user_id)
             VALUES (%s, %s, 'oauth', %s, %s, %s, %s)
             ON CONFLICT (user_id, source) DO UPDATE SET
+                auth_type        = EXCLUDED.auth_type,
                 access_token     = EXCLUDED.access_token,
                 refresh_token    = EXCLUDED.refresh_token,
                 token_expires_at = EXCLUDED.token_expires_at,
-                external_user_id = EXCLUDED.external_user_id
+                external_user_id = EXCLUDED.external_user_id,
+                needs_reauth     = FALSE
             """,
             (
                 user_id, provider,

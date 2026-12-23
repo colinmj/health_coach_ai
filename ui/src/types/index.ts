@@ -84,6 +84,7 @@ export interface SyncIntegration {
   last_synced_at: string | null
   is_active: boolean
   authorized: boolean
+  needs_reauth: boolean
   data_types: string[]
   label: string
 }

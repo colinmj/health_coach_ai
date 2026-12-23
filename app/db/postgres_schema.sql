@@ -115,6 +115,7 @@ CREATE TABLE IF NOT EXISTS user_integrations (
 
 -- Migrate: external user ID for webhook mapping
 ALTER TABLE user_integrations ADD COLUMN IF NOT EXISTS external_user_id TEXT;
+ALTER TABLE user_integrations ADD COLUMN IF NOT EXISTS needs_reauth BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS idx_user_integrations_source_ext_user
     ON user_integrations (source, external_user_id);
 

@@ -11,9 +11,9 @@ CATALOGUE = [
         "source":      "hevy",
         "label":       "Hevy",
         "description": "Workouts, sets, 1RM progression",
-        "auth_type":   "api_key",
+        "auth_type":   "oauth",
         "data_types":  ["strength_workouts"],
-        "env_key":     "HEVY_API_KEY",
+        "env_key":     None,
     },
     # DISABLED: Strong — uncomment to re-enable
     # {

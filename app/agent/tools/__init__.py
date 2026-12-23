@@ -40,6 +40,7 @@ from agent.tools.goals import (
     update_goal_status,
     update_action,
     update_training_iq,
+    update_health_profile,
 )
 from agent.tools.analyze_correlation import analyze_correlation
 from agent.tools.analyze_multi_correlation import analyze_multi_correlation
@@ -105,6 +106,7 @@ TOOL_REGISTRY: list[tuple] = [
     (update_goal_status,                 set(),                         {}),
     (update_action,                      set(),                         {}),
     (update_training_iq,                 set(),                         {}),
+    (update_health_profile,              set(),                         {}),
     (analyze_correlation,                set(),                         {}),
     (analyze_multi_correlation,          set(),                         {}),
     (get_biomarkers,                     {"bloodwork"},                 {}),

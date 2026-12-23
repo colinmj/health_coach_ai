@@ -41,6 +41,9 @@ const DATA_TYPE_LABELS: Record<string, string> = {
 
 type Tab = 'profile' | 'integrations'
 
+// Free-text fields where saving an empty value means "remove what was there"
+const CLEARABLE_FIELDS = new Set(['injuries', 'health_conditions'])
+
 function Tabs({ active, onChange }: { active: Tab; onChange: (t: Tab) => void }) {
   const tabs: { id: Tab; label: string }[] = [
     { id: 'profile', label: 'Profile' },
@@ -152,7 +155,7 @@ function ProfileTab() {
   function handleSave() {
     const payload: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(form)) {
-      if (v !== '') payload[k] = v
+      if (v !== '' || CLEARABLE_FIELDS.has(k)) payload[k] = v
     }
     mutation.mutate(payload)
   }
@@ -363,7 +366,7 @@ function IntegrationCard({
             <p className="font-medium text-sm">{available.label}</p>
             {isConnected && (
               <span className="shrink-0 rounded-full bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 px-2 py-0.5 text-xs font-medium">
-                {available.auth_type === 'upload' ? 'Enabled' : connected!.authorized ? 'Connected' : 'Pending auth'}
+                {available.auth_type === 'upload' ? 'Enabled' : connected!.needs_reauth ? 'Reconnect needed' : connected!.authorized ? 'Connected' : 'Pending auth'}
               </span>
             )}
           </div>
@@ -381,10 +384,10 @@ function IntegrationCard({
             </Button>
           )}
 
-          {/* OAuth — connect button */}
-          {available.auth_type === 'oauth' && (!isConnected || !connected!.authorized) && (
+          {/* OAuth — connect / reconnect button */}
+          {available.auth_type === 'oauth' && (!isConnected || !connected!.authorized || connected!.needs_reauth) && (
             <Button size="sm" variant="outline" onClick={onConnectOAuth}>
-              Connect <ExternalLink className="h-3 w-3 ml-1.5" />
+              {connected?.needs_reauth ? 'Reconnect' : 'Connect'} <ExternalLink className="h-3 w-3 ml-1.5" />
             </Button>
           )}
 

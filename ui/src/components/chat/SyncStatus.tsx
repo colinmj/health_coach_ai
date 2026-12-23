@@ -37,12 +37,12 @@ function IntegrationRow({
           </span>
         </div>
         <div className="flex items-center gap-1.5">
-          {!integration.authorized && integration.auth_type === 'oauth' ? (
+          {((!integration.authorized || integration.needs_reauth) && integration.auth_type === 'oauth') ? (
             <button
               onClick={() => startOAuth(integration.source)}
               className="flex items-center gap-0.5 text-xs hover:underline" style={{ color: '#3B6FFF' }}
             >
-              Connect <ExternalLink className="h-2.5 w-2.5" />
+              {integration.needs_reauth ? 'Reconnect' : 'Connect'} <ExternalLink className="h-2.5 w-2.5" />
             </button>
           ) : (
             <span className="text-xs text-muted-foreground">
