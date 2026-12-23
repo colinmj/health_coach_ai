@@ -2,6 +2,7 @@
 # DISABLED: import zipfile  — restore when Apple Health endpoint is re-enabled
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 
 from api.auth import get_current_user_id
 from features.bloodwork.service import import_bloodwork
@@ -39,7 +40,7 @@ async def upload_csv(
     """
     content = await file.read()
     try:
-        return import_cronometer_csv(user_id, content)
+        return await run_in_threadpool(import_cronometer_csv, user_id, content)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
@@ -105,7 +106,7 @@ async def upload_bloodwork(
     content = await file.read()
     content_type = file.content_type or "application/pdf"
     try:
-        count = import_bloodwork(user_id, content, content_type)
+        count = await run_in_threadpool(import_bloodwork, user_id, content, content_type)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     return {"biomarkers_imported": count}

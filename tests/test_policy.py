@@ -1,6 +1,5 @@
 """Policy layer: domain exceptions, and their translation to the same HTTP errors as before."""
 
-import asyncio
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -62,7 +61,7 @@ def test_require_feature_maps_to_http_403():
     dep = require_feature(feature).dependency
     with patch("policy.feature_gates.get_user_tier", return_value="free"):
         with pytest.raises(HTTPException) as ei:
-            asyncio.run(dep(user_id=1))
+            dep(user_id=1)
     assert ei.value.status_code == 403
     assert ei.value.detail["error"] == "feature_not_available"
 
@@ -87,7 +86,7 @@ def test_check_budget_dependency_maps_to_http_402(used_offset, error):
         with pytest.raises(BudgetExhausted):
             check_budget(1)
         with pytest.raises(HTTPException) as ei:
-            asyncio.run(check_budget_dependency(user_id=1))
+            check_budget_dependency(user_id=1)
     assert ei.value.status_code == 402
     assert ei.value.detail["error"] == error
 

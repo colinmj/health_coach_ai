@@ -83,3 +83,17 @@ def test_block_performance_uses_block_date_range(db, user, other):
     assert perf["block"]["id"] == block["id"]
     assert perf["workout_count"] == 1  # seed has workouts on Jan 10 and Jan 17
     assert service.get_block_with_performance(other, block["id"]) is None
+
+
+def test_known_template_ids_are_scoped_to_the_user(db, user, other):
+    # Seed: the test user has logged bench-001 and squat-001.
+    ids = ["bench-001", "squat-001", "custom-xyz"]
+    assert service._known_template_ids(user, ids) == {"bench-001", "squat-001"}
+    assert service._known_template_ids(other, ids) == set()  # someone else's history doesn't count
+
+    db.execute(
+        "INSERT INTO hevy_exercise_templates (user_id, template_id, title) VALUES (%s, 'custom-xyz', 'My Lift')",
+        (other,),
+    )
+    assert service._known_template_ids(other, ids) == {"custom-xyz"}  # their own library does
+    assert "custom-xyz" not in service._known_template_ids(user, ids)

@@ -5,6 +5,7 @@ features/workout_logging/service.py.
 """
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from api.auth import get_current_user_id
@@ -29,7 +30,8 @@ async def parse_workout(
 
     image_bytes = await file.read() if file is not None else None
     try:
-        parsed = logging_service.parse_for_hevy(user_id, text, image_bytes)
+        # Claude extraction + DB: keep it off the event loop.
+        parsed = await run_in_threadpool(logging_service.parse_for_hevy, user_id, text, image_bytes)
     except logging_service.HevyCatalogUnavailable as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     return {"parsed": parsed, "warnings": parsed.get("warnings", [])}

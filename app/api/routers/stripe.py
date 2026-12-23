@@ -19,6 +19,7 @@ import os
 
 import stripe
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 
 from policy.billing import handle_stripe_event
 
@@ -52,7 +53,7 @@ async def stripe_webhook(request: Request) -> dict:
     logger.info("Stripe webhook: %s", event_type)
 
     try:
-        handle_stripe_event(event)
+        await run_in_threadpool(handle_stripe_event, event)  # blocking DB writes
     except Exception:
         logger.exception("Error processing Stripe event %s", event_type)
         raise HTTPException(status_code=500, detail="Error processing webhook")

@@ -1,6 +1,7 @@
 """Form check: upload a lifting video for analysis, and list past analyses."""
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 
 from api.auth import get_current_user_id
 from features.form_analysis import service as form_service
@@ -22,7 +23,8 @@ async def upload_video(
         raise HTTPException(status_code=400, detail=str(exc))
     content = await file.read()
     try:
-        return form_service.analyze_and_save(user_id, exercise_name, content)
+        # Claude vision call + DB: keep it off the event loop.
+        return await run_in_threadpool(form_service.analyze_and_save, user_id, exercise_name, content)
     except form_service.AnalysisServiceBusy:
         raise HTTPException(
             status_code=503,

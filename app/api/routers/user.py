@@ -19,18 +19,18 @@ router = APIRouter(prefix="/user", tags=["user"])
 # ─── Endpoints ────────────────────────────────────────────────────────────────
 
 @router.get("/features")
-async def get_user_features(user_id: int = Depends(get_current_user_id)) -> dict:
+def get_user_features(user_id: int = Depends(get_current_user_id)) -> dict:
     """Return accessible features and locked features with upgrade messaging."""
     return get_feature_summary(user_id)
 
 
 @router.get("/usage")
-async def get_user_usage(user_id: int = Depends(get_current_user_id)) -> dict:
+def get_user_usage(user_id: int = Depends(get_current_user_id)) -> dict:
     """Return monthly token usage and quota for the current period."""
     return get_token_usage_summary(user_id)
 
 
 @router.get("/tool-usage")
-async def get_user_tool_usage(user_id: int = Depends(get_current_user_id)) -> dict:
+def get_user_tool_usage(user_id: int = Depends(get_current_user_id)) -> dict:
     """Return per-tool invocation counts, limits, and cooldown state."""
     return get_tool_usage_summary(user_id)

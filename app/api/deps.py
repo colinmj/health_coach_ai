@@ -4,6 +4,9 @@ FastAPI-only wrappers around policy checks.
 Policy functions take a plain user_id and raise domain exceptions (policy.errors);
 these dependencies resolve the user and translate those exceptions to the same
 HTTPException status codes and detail payloads clients have always received.
+
+They are plain `def` on purpose: the checks hit Postgres, and FastAPI runs sync
+dependencies in its threadpool instead of on the event loop.
 """
 
 from __future__ import annotations
@@ -29,7 +32,7 @@ def require_feature(feature: Feature):
         @router.post("/analysis/regression")
         async def regression(_: None = require_feature(Feature.LINEAR_REGRESSION)):
     """
-    async def dependency(user_id: int = Depends(get_current_user_id)) -> None:
+    def dependency(user_id: int = Depends(get_current_user_id)) -> None:
         try:
             check_feature(user_id, feature)
         except PolicyViolation as exc:
@@ -37,7 +40,7 @@ def require_feature(feature: Feature):
     return Depends(dependency)
 
 
-async def check_budget_dependency(
+def check_budget_dependency(
     user_id: int = Depends(get_current_user_id),
 ) -> dict:
     """HTTP 402 if the monthly budget can't cover a query; otherwise the budget context dict."""

@@ -228,6 +228,24 @@ def sync_program_to_hevy(user_id: int, program_id: str) -> dict:
     }
 
 
+def _known_template_ids(user_id: int, template_ids: list[str]) -> set[str]:
+    """The subset of template_ids this user can use: in their cached Hevy exercise
+    library, or in their own logged workouts. Other users' data is never consulted."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT template_id AS id FROM hevy_exercise_templates
+            WHERE user_id = %(uid)s AND template_id = ANY(%(ids)s)
+            UNION
+            SELECT e.exercise_template_id FROM hevy_exercises e
+            JOIN hevy_workouts w ON w.id = e.workout_id
+            WHERE w.user_id = %(uid)s AND e.exercise_template_id = ANY(%(ids)s)
+            """,
+            {"uid": user_id, "ids": template_ids},
+        ).fetchall()
+    return {r["id"] for r in rows}
+
+
 def sync_session_to_hevy(user_id: int, program_id: str, block_index: int, session_index: int) -> dict:
     """Sync a single session from a training program to Hevy as one routine.
 
@@ -269,14 +287,7 @@ def sync_session_to_hevy(user_id: int, program_id: str, block_index: int, sessio
         raw_exercises = [ex for ex in session.get("exercises", []) if ex.get("exercise_template_id")]
         template_ids = [ex["exercise_template_id"] for ex in raw_exercises]
 
-        with get_connection() as conn:
-            known = {
-                r["exercise_template_id"]
-                for r in conn.execute(
-                    "SELECT DISTINCT exercise_template_id FROM hevy_exercises WHERE exercise_template_id = ANY(%s)",
-                    (template_ids,),
-                ).fetchall()
-            }
+        known = _known_template_ids(user_id, template_ids)
 
         invalid = [ex for ex in raw_exercises if ex["exercise_template_id"] not in known]
         if invalid:

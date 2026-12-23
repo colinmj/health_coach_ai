@@ -95,7 +95,7 @@ def sync_session_to_hevy_endpoint(
 
 
 @router.post("/programs/{program_id}/sync-to-hevy")
-async def sync_program_to_hevy_endpoint(
+def sync_program_to_hevy_endpoint(
     program_id: str,
     user_id: int = Depends(get_current_user_id),
 ) -> dict:
