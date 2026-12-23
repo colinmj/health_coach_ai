@@ -5,7 +5,7 @@ from langchain_core.tools import tool
 from integrations.hevy.client import get_hevy_client
 from db.connection import get_connection
 from db.context import get_request_user_id
-from agent.subagents.workout_builder.tools import _build_hevy_exercise
+from agent.subagents.workout_builder.service import build_hevy_exercise
 
 
 @tool
@@ -94,7 +94,7 @@ def create_hevy_routine(
             "unknown_ids": unknown_ids,
         })
 
-    hevy_exercises = [_build_hevy_exercise(ex) for ex in exercises]
+    hevy_exercises = [build_hevy_exercise(ex) for ex in exercises]
 
     with get_hevy_client(user_id) as client:
         result = client.create_routine(title, notes=notes, exercises=hevy_exercises)
