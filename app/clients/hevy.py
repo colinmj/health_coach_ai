@@ -1,6 +1,6 @@
 """Hevy API client.
 
-Docs: https://api.hevyapp.com/docs
+Docs: https://developers.hevy.com/docs (spec: https://developers.hevy.com/openapi.json)
 Auth: api-key header
 Workouts are returned newest-first by default.
 """
@@ -38,6 +38,43 @@ class HevyClient:
             if page >= data.get("page_count", 1):
                 break
             page += 1
+
+    def iter_exercise_templates(self) -> Iterator[dict]:
+        """Yield every exercise template on the account (built-in + custom)."""
+        page = 1
+        while True:
+            resp = self._client.get(
+                "/v1/exercise_templates",
+                params={"page": page, "pageSize": 100},  # API max is 100
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            yield from data.get("exercise_templates", [])
+            if page >= data.get("page_count", 1):
+                break
+            page += 1
+
+    def create_workout(self, workout: dict) -> dict:
+        """POST a completed workout. Returns the created workout object.
+
+        workout follows PostWorkoutsRequestBody.workout:
+        {title, start_time, end_time, is_private?, description?,
+         exercises: [{exercise_template_id, superset_id, sets: [{type, weight_kg, reps, rpe, ...}]}]}
+        """
+        resp = self._client.post("/v1/workouts", json={"workout": workout})
+        if not resp.is_success:
+            raise httpx.HTTPStatusError(
+                f"{resp.status_code} from Hevy: {resp.text}",
+                request=resp.request,
+                response=resp,
+            )
+        created = resp.json().get("workout")
+        # The API returns the created workout as a single-element array
+        if isinstance(created, list):
+            created = created[0] if created else None
+        if not created or "id" not in created:
+            raise ValueError(f"Unexpected Hevy create-workout response: {resp.text[:500]}")
+        return created
 
     def get_routines(self) -> list[dict]:
         """Return all routines for this account, paginated. Used for conflict detection."""

@@ -177,7 +177,7 @@ def delete_workout(
         if row is None:
             raise HTTPException(status_code=404, detail="Workout not found.")
 
-        conn.execute("DELETE FROM manual_workouts WHERE id = %s", (workout_id,))
+        conn.execute("DELETE FROM manual_workouts WHERE id = %s AND user_id = %s", (workout_id, user_id))
         conn.commit()
 
     return {"deleted": True}

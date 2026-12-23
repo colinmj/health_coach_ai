@@ -66,14 +66,15 @@ CATALOGUE = [
         "data_types":  ["nutrition"],
         "env_key":     None,
     },
-    {
-        "source":      "bloodwork",
-        "label":       "Bloodwork",
-        "description": "Lab results — PDF or photo upload",
-        "auth_type":   "upload",
-        "data_types":  ["bloodwork"],
-        "env_key":     None,
-    },
+    # Disabling for now
+    # {
+    #     "source":      "bloodwork",
+    #     "label":       "Bloodwork",
+    #     "description": "Lab results — PDF or photo upload",
+    #     "auth_type":   "upload",
+    #     "data_types":  ["bloodwork"],
+    #     "env_key":     None,
+    # },
 ]
 
 DATA_TYPE_LABELS = {

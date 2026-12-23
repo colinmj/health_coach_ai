@@ -1,5 +1,5 @@
 import { fetchEventSource } from '@microsoft/fetch-event-source'
-import type { ConfirmRequiredEvent, ManualWorkout, Message, ParsedWorkout, Session, StreamEvent, SyncIntegration, Goal, Insight, TrainingProgram, TrainingBlock } from '@/types'
+import type { ConfirmRequiredEvent, HevyExerciseTemplate, ManualWorkout, Message, ParsedWorkout, Session, StreamEvent, SyncIntegration, Goal, Insight, TrainingProgram, TrainingBlock } from '@/types'
 
 const BASE = '/api'
 
@@ -363,6 +363,47 @@ export async function deleteWorkoutProgram(programId: string): Promise<void> {
 export async function getTrainingBlocks(): Promise<TrainingBlock[]> {
   const res = await apiFetch(`${BASE}/workout-builder/blocks`)
   if (!res.ok) throw new Error('Failed to fetch blocks')
+  return res.json()
+}
+
+// Hevy workout logging (text/photo → Hevy tables)
+export async function parseHevyWorkout(
+  text: string | null,
+  file: File | null,
+): Promise<{ parsed: ParsedWorkout; warnings: string[] }> {
+  const form = new FormData()
+  if (text !== null) form.append('text', text)
+  if (file !== null) form.append('file', file)
+  const res = await apiFetch(`${BASE}/workouts/log/parse`, { method: 'POST', body: form })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Parse failed')
+  }
+  return res.json()
+}
+
+export async function searchHevyTemplates(q: string): Promise<HevyExerciseTemplate[]> {
+  const params = new URLSearchParams({ q })
+  const res = await apiFetch(`${BASE}/workouts/log/templates?${params}`)
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Failed to search Hevy exercises')
+  }
+  return res.json()
+}
+
+export async function saveHevyWorkout(
+  parsed: ParsedWorkout,
+): Promise<{ workout_id: number | null; hevy_id: string; warnings: string[] }> {
+  const res = await apiFetch(`${BASE}/workouts/log/save`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ parsed }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Save failed')
+  }
   return res.json()
 }
 

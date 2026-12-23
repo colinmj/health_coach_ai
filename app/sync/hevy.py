@@ -174,7 +174,8 @@ def _insert_exercises_and_sets(
                 (
                     exercise_db_id,
                     s.get("index"),
-                    s.get("set_type"),
+                    # Hevy's API names this field "type" (warmup | normal | failure | dropset)
+                    s.get("type") or s.get("set_type"),
                     s.get("weight_kg"),
                     s.get("reps"),
                     s.get("duration_seconds"),

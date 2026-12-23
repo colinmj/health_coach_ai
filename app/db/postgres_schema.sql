@@ -880,6 +880,28 @@ CREATE INDEX IF NOT EXISTS idx_exercises_name_trgm    ON exercises USING GIN (na
 
 
 -- -----------------------------------------------------------------------------
+-- Hevy exercise template catalog (per user: includes the account's custom exercises)
+-- Cached from GET /v1/exercise_templates by sync/hevy_templates.py; used to match
+-- parsed workout exercises to a Hevy exercise before pushing to Hevy.
+-- -----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS hevy_exercise_templates (
+    user_id              INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    template_id          TEXT        NOT NULL,
+    title                TEXT        NOT NULL,
+    exercise_type        TEXT,       -- 'weight_reps' | 'reps_only' | 'duration' | ...
+    primary_muscle_group TEXT,
+    equipment            TEXT,
+    is_custom            BOOLEAN     NOT NULL DEFAULT FALSE,
+    synced_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, template_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_hevy_templates_title_trgm
+    ON hevy_exercise_templates USING GIN (lower(title) gin_trgm_ops);
+
+
+-- -----------------------------------------------------------------------------
 -- Manual workout logging
 -- -----------------------------------------------------------------------------
 

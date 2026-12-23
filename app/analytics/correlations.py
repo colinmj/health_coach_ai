@@ -4,6 +4,7 @@ from db.schema import get_connection
 
 
 def get_hrv_vs_performance(
+    user_id: int,
     since: str | None = None,
     until: str | None = None,
 ) -> list[dict]:
@@ -11,8 +12,8 @@ def get_hrv_vs_performance(
     Defaults to the last 60 days when no date range is provided."""
     if since is None and until is None:
         since = (datetime.date.today() - datetime.timedelta(days=60)).isoformat()
-    conditions = []
-    params: list = []
+    conditions: list = ["vp.user_id = %s", "r.user_id = %s"]
+    params: list = [user_id, user_id]
     if since is not None:
         conditions.append("vp.workout_date >= %s")
         params.append(since)
@@ -20,7 +21,7 @@ def get_hrv_vs_performance(
         conditions.append("vp.workout_date <= %s")
         params.append(until)
 
-    where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+    where = "WHERE " + " AND ".join(conditions)
 
     sql = f"""
         SELECT
@@ -43,6 +44,7 @@ def get_hrv_vs_performance(
 
 
 def get_sleep_vs_performance(
+    user_id: int,
     since: str | None = None,
     until: str | None = None,
 ) -> list[dict]:
@@ -50,8 +52,8 @@ def get_sleep_vs_performance(
     Defaults to the last 60 days when no date range is provided."""
     if since is None and until is None:
         since = (datetime.date.today() - datetime.timedelta(days=60)).isoformat()
-    conditions = []
-    params: list = []
+    conditions: list = ["vp.user_id = %s", "sl.user_id = %s"]
+    params: list = [user_id, user_id]
     if since is not None:
         conditions.append("vp.workout_date >= %s")
         params.append(since)
@@ -59,7 +61,7 @@ def get_sleep_vs_performance(
         conditions.append("vp.workout_date <= %s")
         params.append(until)
 
-    where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+    where = "WHERE " + " AND ".join(conditions)
 
     sql = f"""
         SELECT
@@ -85,6 +87,7 @@ def get_sleep_vs_performance(
 
 
 def get_sleep_threshold_vs_performance(
+    user_id: int,
     threshold_hours: float = 7.0,
     since: str | None = None,
     until: str | None = None,
@@ -97,8 +100,9 @@ def get_sleep_threshold_vs_performance(
     if since is None and until is None:
         since = (datetime.date.today() - datetime.timedelta(days=60)).isoformat()
     threshold_milli = int(threshold_hours * 3_600_000)
-    params: list = [threshold_milli]
-    date_conditions = []
+    # params order matches SQL placeholders: threshold_milli (CASE), user_id x2, date filters, threshold_milli (ROUND)
+    params: list = [threshold_milli, user_id, user_id]
+    date_conditions: list = []
     if since is not None:
         date_conditions.append("vp.workout_date >= %s")
         params.append(since)
@@ -107,7 +111,7 @@ def get_sleep_threshold_vs_performance(
         params.append(until)
     params.append(threshold_milli)  # for ROUND in outer SELECT
 
-    where = ("AND " + " AND ".join(date_conditions)) if date_conditions else ""
+    date_where = ("AND " + " AND ".join(date_conditions)) if date_conditions else ""
 
     sql = f"""
         WITH paired AS (
@@ -123,8 +127,10 @@ def get_sleep_threshold_vs_performance(
             JOIN sleep sl ON sl.date = vp.workout_date - INTERVAL '1 day'
                           AND sl.is_nap = FALSE
                           AND sl.score_state = 'SCORED'
-            WHERE sl.total_in_bed_time_milli IS NOT NULL
-              {where}
+            WHERE vp.user_id = %s
+              AND sl.user_id = %s
+              AND sl.total_in_bed_time_milli IS NOT NULL
+              {date_where}
         )
         SELECT
             sleep_group,
@@ -145,6 +151,7 @@ def get_sleep_threshold_vs_performance(
 
 
 def get_body_composition_vs_strength(
+    user_id: int,
     since: str | None = None,
     until: str | None = None,
     days_window: int = 7,
@@ -154,16 +161,21 @@ def get_body_composition_vs_strength(
     Defaults to the last 60 days when no date range is provided."""
     if since is None and until is None:
         since = (datetime.date.today() - datetime.timedelta(days=60)).isoformat()
-    conditions = []
-    params: list = []
-    if since is not None:
-        conditions.append("bm.date >= %s")
-        params.append(since)
-    if until is not None:
-        conditions.append("bm.date <= %s")
-        params.append(until)
 
-    where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+    # CTE params: user_id for nearest_workout WHERE, user_id for v1 JOIN
+    # Outer WHERE params: user_id for bm, then date filters
+    outer_conditions: list = ["bm.user_id = %s"]
+    outer_params: list = [user_id]
+    if since is not None:
+        outer_conditions.append("bm.date >= %s")
+        outer_params.append(since)
+    if until is not None:
+        outer_conditions.append("bm.date <= %s")
+        outer_params.append(until)
+
+    where = "WHERE " + " AND ".join(outer_conditions)
+    # Full params: [cte_bm_user_id, cte_v1_user_id, outer_bm_user_id, since?, until?]
+    params = [user_id, user_id] + outer_params
 
     # days_window is an int so safe to interpolate directly
     sql = f"""
@@ -179,6 +191,8 @@ def get_body_composition_vs_strength(
                 ) AS rn
             FROM body_measurements bm
             JOIN hevy_workouts w ON ABS(w.start_time::date - bm.date) <= {days_window}
+                                 AND w.user_id = bm.user_id
+            WHERE bm.user_id = %s
         ),
         workout_avg_1rm AS (
             SELECT
@@ -188,6 +202,7 @@ def get_body_composition_vs_strength(
                 COUNT(DISTINCT v1.exercise_template_id) AS exercises_tracked
             FROM nearest_workout nw
             JOIN v_workout_1rm v1 ON v1.workout_date::date = nw.workout_date
+                                  AND v1.user_id = %s
             WHERE nw.rn = 1
             GROUP BY nw.bm_id, nw.workout_date
         )
@@ -211,6 +226,7 @@ def get_body_composition_vs_strength(
 
 
 def get_nutrition_vs_performance(
+    user_id: int,
     since: str | None = None,
     until: str | None = None,
 ) -> list[dict]:
@@ -218,8 +234,8 @@ def get_nutrition_vs_performance(
     Defaults to the last 60 days when no date range is provided."""
     if since is None and until is None:
         since = (datetime.date.today() - datetime.timedelta(days=60)).isoformat()
-    conditions = []
-    params: list = []
+    conditions: list = ["vp.user_id = %s", "n.user_id = %s"]
+    params: list = [user_id, user_id]
     if since is not None:
         conditions.append("vp.workout_date >= %s")
         params.append(since)
@@ -227,7 +243,7 @@ def get_nutrition_vs_performance(
         conditions.append("vp.workout_date <= %s")
         params.append(until)
 
-    where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+    where = "WHERE " + " AND ".join(conditions)
 
     sql = f"""
         SELECT
@@ -252,6 +268,7 @@ def get_nutrition_vs_performance(
 
 
 def get_protein_vs_strength(
+    user_id: int,
     since: str | None = None,
     until: str | None = None,
 ) -> list[dict]:
@@ -259,8 +276,8 @@ def get_protein_vs_strength(
     Defaults to the last 60 days when no date range is provided."""
     if since is None and until is None:
         since = (datetime.date.today() - datetime.timedelta(days=60)).isoformat()
-    conditions = []
-    params: list = []
+    conditions: list = ["n.user_id = %s", "v1.user_id = %s"]
+    params: list = [user_id, user_id]
     if since is not None:
         conditions.append("n.date >= %s")
         params.append(since)
@@ -268,7 +285,7 @@ def get_protein_vs_strength(
         conditions.append("n.date <= %s")
         params.append(until)
 
-    where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+    where = "WHERE " + " AND ".join(conditions)
 
     sql = f"""
         SELECT
@@ -289,6 +306,7 @@ def get_protein_vs_strength(
 
 
 def get_carbs_prior_to_prs(
+    user_id: int,
     since: str | None = None,
     until: str | None = None,
 ) -> list[dict]:
@@ -296,16 +314,19 @@ def get_carbs_prior_to_prs(
     Defaults to the last 60 days when no date range is provided."""
     if since is None and until is None:
         since = (datetime.date.today() - datetime.timedelta(days=60)).isoformat()
-    conditions = []
-    params: list = []
+    conditions: list = ["vp.best_tag = 'PR'", "vp.user_id = %s"]
+    # n.user_id appears in the LEFT JOIN ON (before {where} in the SQL template),
+    # so its %s must be first in params; vp.user_id and date filters follow.
+    where_params: list = [user_id]
     if since is not None:
         conditions.append("vp.workout_date >= %s")
-        params.append(since)
+        where_params.append(since)
     if until is not None:
         conditions.append("vp.workout_date <= %s")
-        params.append(until)
+        where_params.append(until)
+    params: list = [user_id] + where_params
 
-    where = ("WHERE vp.best_tag = 'PR' AND " + " AND ".join(conditions)) if conditions else "WHERE vp.best_tag = 'PR'"
+    where = "WHERE " + " AND ".join(conditions)
 
     # Single range JOIN replaces three separate LEFT JOINs so the index on
     # (user_id, date) is used once per PR workout instead of three sequential scans.
@@ -326,6 +347,7 @@ def get_carbs_prior_to_prs(
         LEFT JOIN nutrition_daily n
           ON n.date >= vp.workout_date - INTERVAL '3 days'
          AND n.date < vp.workout_date
+         AND n.user_id = %s
         {where}
         GROUP BY vp.workout_date, vp.workout_title, vp.pr_sets
         ORDER BY vp.workout_date
@@ -336,6 +358,7 @@ def get_carbs_prior_to_prs(
 
 
 def get_nutrition_vs_recovery(
+    user_id: int,
     since: str | None = None,
     until: str | None = None,
 ) -> list[dict]:
@@ -343,8 +366,8 @@ def get_nutrition_vs_recovery(
     Defaults to the last 60 days when no date range is provided."""
     if since is None and until is None:
         since = (datetime.date.today() - datetime.timedelta(days=60)).isoformat()
-    conditions = []
-    params: list = []
+    conditions: list = ["r.score_state = 'SCORED'", "r.user_id = %s", "n.user_id = %s"]
+    params: list = [user_id, user_id]
     if since is not None:
         conditions.append("r.date >= %s")
         params.append(since)
@@ -352,7 +375,7 @@ def get_nutrition_vs_recovery(
         conditions.append("r.date <= %s")
         params.append(until)
 
-    where = ("WHERE r.score_state = 'SCORED' AND " + " AND ".join(conditions)) if conditions else "WHERE r.score_state = 'SCORED'"
+    where = "WHERE " + " AND ".join(conditions)
 
     sql = f"""
         SELECT
@@ -374,6 +397,7 @@ def get_nutrition_vs_recovery(
 
 
 def get_nutrition_vs_activity(
+    user_id: int,
     sport_name: str | None = None,
     since: str | None = None,
     until: str | None = None,
@@ -386,8 +410,8 @@ def get_nutrition_vs_activity(
     """
     if since is None and until is None:
         since = (datetime.date.today() - datetime.timedelta(days=60)).isoformat()
-    conditions = ["a.score_state = 'SCORED'"]
-    params: list = []
+    conditions: list = ["a.score_state = 'SCORED'", "a.user_id = %s", "n.user_id = %s"]
+    params: list = [user_id, user_id]
     if sport_name is not None:
         conditions.append("a.sport_name ILIKE %s")
         params.append(f"%{sport_name}%")
@@ -424,6 +448,7 @@ def get_nutrition_vs_activity(
 
 
 def get_activity_vs_strength(
+    user_id: int,
     sport_name: str | None = None,
     since: str | None = None,
     until: str | None = None,
@@ -436,8 +461,8 @@ def get_activity_vs_strength(
     """
     if since is None and until is None:
         since = (datetime.date.today() - datetime.timedelta(days=60)).isoformat()
-    conditions = ["a.score_state = 'SCORED'"]
-    params: list = []
+    conditions: list = ["a.score_state = 'SCORED'", "vp.user_id = %s", "a.user_id = %s"]
+    params: list = [user_id, user_id]
     if sport_name is not None:
         conditions.append("a.sport_name ILIKE %s")
         params.append(f"%{sport_name}%")
@@ -472,6 +497,7 @@ def get_activity_vs_strength(
 
 
 def get_nutrition_vs_body_composition(
+    user_id: int,
     since: str | None = None,
     until: str | None = None,
     days_window: int = 7,
@@ -480,16 +506,20 @@ def get_nutrition_vs_body_composition(
     Defaults to the last 60 days when no date range is provided."""
     if since is None and until is None:
         since = (datetime.date.today() - datetime.timedelta(days=60)).isoformat()
-    conditions = []
-    params: list = []
-    if since is not None:
-        conditions.append("n.date >= %s")
-        params.append(since)
-    if until is not None:
-        conditions.append("n.date <= %s")
-        params.append(until)
 
-    where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+    # Outer WHERE conditions (on n from the final SELECT)
+    outer_conditions: list = ["n.user_id = %s"]
+    outer_params: list = [user_id]
+    if since is not None:
+        outer_conditions.append("n.date >= %s")
+        outer_params.append(since)
+    if until is not None:
+        outer_conditions.append("n.date <= %s")
+        outer_params.append(until)
+
+    where = "WHERE " + " AND ".join(outer_conditions)
+    # Full params: [cte_n_user_id, outer_n_user_id, since?, until?]
+    params = [user_id] + outer_params
 
     # days_window is an int so safe to interpolate directly
     sql = f"""
@@ -505,6 +535,8 @@ def get_nutrition_vs_body_composition(
             FROM nutrition_daily n
             JOIN body_measurements bm
               ON ABS(bm.date - n.date) <= {days_window}
+             AND bm.user_id = n.user_id
+            WHERE n.user_id = %s
         )
         SELECT
             n.date,

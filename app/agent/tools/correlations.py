@@ -13,7 +13,9 @@ def get_hrv_vs_performance(since: str = "", until: str = "") -> str:
     since/until are optional YYYY-MM-DD strings.
     Returns a JSON list with fields: workout_date, workout_title, performance_score,
     best_tag, total_sets, prior_night_recovery_score, prior_night_hrv_milli, prior_night_rhr."""
+    user_id = get_request_user_id()
     return json.dumps(corr.get_hrv_vs_performance(
+        user_id=user_id,
         since=since.strip() or None,
         until=until.strip() or None,
     ))
@@ -26,7 +28,9 @@ def get_sleep_vs_performance(since: str = "", until: str = "") -> str:
     Returns a JSON list with fields: workout_date, workout_title, performance_score,
     best_tag, prior_night_sleep_performance, prior_night_sleep_efficiency,
     prior_night_sws_minutes, prior_night_rem_minutes, prior_night_in_bed_minutes."""
+    user_id = get_request_user_id()
     return json.dumps(corr.get_sleep_vs_performance(
+        user_id=user_id,
         since=since.strip() or None,
         until=until.strip() or None,
     ))
@@ -43,7 +47,9 @@ def get_sleep_threshold_vs_performance(
     below the threshold. Returns two summary rows (above_threshold / below_threshold) with
     workout_count, avg_performance_score, avg_sleep_minutes, pr_workouts, better_workouts,
     worse_workouts. Default threshold is 7 hours."""
+    user_id = get_request_user_id()
     return json.dumps(corr.get_sleep_threshold_vs_performance(
+        user_id=user_id,
         threshold_hours=float(threshold_hours) if threshold_hours.strip() else 7.0,
         since=since.strip() or None,
         until=until.strip() or None,
@@ -62,7 +68,9 @@ def get_body_composition_vs_strength(
     Returns a JSON list with fields: measurement_date, weight_kg, fat_ratio,
     muscle_mass_kg, fat_free_mass_kg, nearest_workout_date,
     avg_1rm_kg_across_exercises, exercises_tracked."""
+    user_id = get_request_user_id()
     return json.dumps(corr.get_body_composition_vs_strength(
+        user_id=user_id,
         since=since.strip() or None,
         until=until.strip() or None,
         days_window=int(days_window) if days_window.strip() else 7,
@@ -76,7 +84,9 @@ def get_nutrition_vs_performance(since: str = "", until: str = "") -> str:
     since/until are optional YYYY-MM-DD strings.
     Returns a JSON list with fields: workout_date, workout_title, performance_score,
     best_tag, energy_kcal, protein_g, carbs_g, net_carbs_g, fat_g, fiber_g."""
+    user_id = get_request_user_id()
     return json.dumps(corr.get_nutrition_vs_performance(
+        user_id=user_id,
         since=since.strip() or None,
         until=until.strip() or None,
     ))
@@ -89,7 +99,9 @@ def get_protein_vs_strength(since: str = "", until: str = "") -> str:
     since/until are optional YYYY-MM-DD strings.
     Returns a JSON list with fields: date, protein_g, energy_kcal,
     avg_session_1rm_kg, exercise_count."""
+    user_id = get_request_user_id()
     return json.dumps(corr.get_protein_vs_strength(
+        user_id=user_id,
         since=since.strip() or None,
         until=until.strip() or None,
     ))
@@ -103,7 +115,9 @@ def get_carbs_prior_to_prs(since: str = "", until: str = "") -> str:
     Returns a JSON list with fields: workout_date, workout_title, pr_sets,
     carbs_day_minus_1, net_carbs_day_minus_1, carbs_day_minus_2, net_carbs_day_minus_2,
     carbs_day_minus_3, net_carbs_day_minus_3, avg_carbs_3d, avg_net_carbs_3d."""
+    user_id = get_request_user_id()
     return json.dumps(corr.get_carbs_prior_to_prs(
+        user_id=user_id,
         since=since.strip() or None,
         until=until.strip() or None,
     ))
@@ -116,7 +130,9 @@ def get_nutrition_vs_recovery(since: str = "", until: str = "") -> str:
     since/until are optional YYYY-MM-DD strings.
     Returns a JSON list with fields: recovery_date, recovery_score, hrv_rmssd_milli,
     prior_day_energy_kcal, prior_day_protein_g, prior_day_carbs_g, prior_day_fat_g."""
+    user_id = get_request_user_id()
     return json.dumps(corr.get_nutrition_vs_recovery(
+        user_id=user_id,
         since=since.strip() or None,
         until=until.strip() or None,
     ))
@@ -132,7 +148,9 @@ def get_nutrition_vs_activity(sport_name: str = "", since: str = "", until: str 
     Returns a JSON list with fields: activity_date, sport_name, strain, avg_heart_rate,
     max_heart_rate, calories_burned, prior_night_energy_kcal, prior_night_carbs_g,
     prior_night_net_carbs_g, prior_night_protein_g, prior_night_fat_g, prior_night_sugars_g."""
+    user_id = get_request_user_id()
     return json.dumps(corr.get_nutrition_vs_activity(
+        user_id=user_id,
         sport_name=sport_name.strip() or None,
         since=since.strip() or None,
         until=until.strip() or None,
@@ -149,7 +167,9 @@ def get_activity_vs_strength(sport_name: str = "", since: str = "", until: str =
     Returns a JSON list with fields: workout_date, workout_title, performance_score,
     best_tag, total_sets, prior_day_sport, prior_day_strain, prior_day_avg_hr,
     prior_day_max_hr, prior_day_calories."""
+    user_id = get_request_user_id()
     return json.dumps(corr.get_activity_vs_strength(
+        user_id=user_id,
         sport_name=sport_name.strip() or None,
         since=since.strip() or None,
         until=until.strip() or None,
@@ -167,7 +187,9 @@ def get_nutrition_vs_body_composition(
     since/until are optional YYYY-MM-DD strings.
     Returns a JSON list with fields: date, energy_kcal, protein_g, carbs_g, fat_g,
     weight_kg, fat_ratio, muscle_mass_kg."""
+    user_id = get_request_user_id()
     return json.dumps(corr.get_nutrition_vs_body_composition(
+        user_id=user_id,
         since=since.strip() or None,
         until=until.strip() or None,
         days_window=int(days_window) if days_window.strip() else 7,

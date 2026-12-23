@@ -36,6 +36,6 @@ def delete_goal(goal_id: int, user_id: int = Depends(get_current_user_id)) -> Re
             (goal_id,),
         )
         conn.execute("DELETE FROM actions WHERE goal_id = %s", (goal_id,))
-        conn.execute("DELETE FROM goals WHERE id = %s", (goal_id,))
+        conn.execute("DELETE FROM goals WHERE id = %s AND user_id = %s", (goal_id, user_id))
 
     return Response(status_code=204)

@@ -28,7 +28,8 @@ Return ONLY a valid JSON object with this exact shape — no prose, no markdown 
       "sets": [
         {{
           "reps": <integer or null>,
-          "weight_kg": <float in kg or null>,
+          "weight": <number exactly as written, or null>,
+          "weight_unit": "<kg or lbs>",
           "rpe": <float 1-10 or null>,
           "set_type": "normal"
         }}
@@ -39,12 +40,53 @@ Return ONLY a valid JSON object with this exact shape — no prose, no markdown 
 }}
 
 Rules:
-- Convert all weights to kilograms: 1 lb = 0.453592 kg
-- If weight is in lbs or pounds, convert to kg
+- Do NOT convert weights. Report "weight" exactly as written and "weight_unit" as the unit it was written in
+- weight_unit must be "kg" or "lbs" (lb, lbs, pounds, # → "lbs"; kg, kgs, kilos → "kg")
+- If a weight has no unit, use the user's default unit: {default_unit}
+- Write exercise names in full, standard form so they can be matched to an exercise library:
+  expand abbreviations (RDL → Romanian Deadlift, OHP → Overhead Press, DB → Dumbbell, BB → Barbell)
+  and include the equipment when it is stated (e.g. "Bench Press (Dumbbell)")
 - Unknown values must be null — never guess
 - If no date is detected use today's date: {today}
-- set_type should be "normal" unless clearly indicated as warmup, dropset, or failure
-- Round weight_kg to 2 decimal places"""
+- set_type should be "normal" unless clearly indicated as warmup, dropset, or failure"""
+
+LB_TO_KG = 0.45359237
+_LBS_ALIASES = {"lb", "lbs", "pound", "pounds", "#"}
+
+
+def _normalize_unit(raw: object, default: str) -> str:
+    unit = str(raw).strip().lower() if raw else ""
+    if unit in _LBS_ALIASES:
+        return "lbs"
+    if unit in {"kg", "kgs", "kilo", "kilos", "kilogram", "kilograms"}:
+        return "kg"
+    return default
+
+
+def _normalize_weights(parsed: dict, default_unit: str) -> None:
+    """Convert model-reported {weight, weight_unit} sets into canonical weight_kg.
+
+    Sets each exercise's ``weight_unit`` to the unit of its first weighted set
+    (or the user's default) so the UI can display the lift in the unit it was logged in.
+    Mutates ``parsed`` in place.
+    """
+    for ex in parsed.get("exercises", []):
+        ex_unit: str | None = None
+        for s in ex.get("sets", []):
+            unit = _normalize_unit(s.pop("weight_unit", None), default_unit)
+            weight = s.pop("weight", None)
+            if weight is None:
+                # Tolerate the legacy shape if the model returns weight_kg directly
+                s.setdefault("weight_kg", None)
+                continue
+            try:
+                weight = float(weight)
+            except (TypeError, ValueError):
+                s["weight_kg"] = None
+                continue
+            s["weight_kg"] = weight * LB_TO_KG if unit == "lbs" else weight
+            ex_unit = ex_unit or unit
+        ex["weight_unit"] = ex_unit or default_unit
 
 
 def parse_workout_input(
@@ -55,11 +97,13 @@ def parse_workout_input(
     """Call Claude to extract structured workout JSON from free-text or an image.
 
     Returns a dict with keys: title, date, exercises, warnings.
-    Each exercise has: name, sets (list of {reps, weight_kg, rpe, set_type}).
+    Each exercise has: name, weight_unit ("kg" | "lbs", as logged), and
+    sets (list of {reps, weight_kg, rpe, set_type}); weight_kg is always kilograms.
     Returns {"exercises": [], "warnings": ["Could not parse workout"]} on failure.
     """
     today = date.today().isoformat()
-    prompt_text = _PARSE_PROMPT.format(today=today)
+    default_unit = "lbs" if user_units == "imperial" else "kg"
+    prompt_text = _PARSE_PROMPT.format(today=today, default_unit=default_unit)
 
     content: list[dict] = []
 
@@ -108,6 +152,7 @@ def parse_workout_input(
     parsed.setdefault("date", today)
     parsed.setdefault("exercises", [])
     parsed.setdefault("warnings", [])
+    _normalize_weights(parsed, default_unit)
 
     return parsed
 

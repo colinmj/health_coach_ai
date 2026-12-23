@@ -1,10 +1,13 @@
 import { useEffect, useRef } from 'react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
+import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { TopNav } from '@/components/nav/TopNav'
 import { getProfile, getSyncStatus, triggerSync } from '@/lib/api'
 
 export function AppLayout() {
+  const { pathname } = useLocation()
+
   // Prime the profile cache for all authenticated routes (e.g. StarterPrompts greeting)
   useQuery({ queryKey: ['profile'], queryFn: getProfile })
 
@@ -20,14 +23,14 @@ export function AppLayout() {
     )
     if (syncSources.length === 0) return
 
-    const syncedAt = localStorage.getItem('syncedAt')
-    const stale = !syncedAt || Date.now() - Number(syncedAt) > 24 * 60 * 60 * 1000
+    const stale = syncSources.some(
+      (s) => !s.last_synced_at || Date.now() - new Date(s.last_synced_at).getTime() > 12 * 60 * 60 * 1000
+    )
     if (!stale) return
 
     hasSynced.current = true
     triggerSync()
       .then(() => {
-        localStorage.setItem('syncedAt', Date.now().toString())
         queryClient.invalidateQueries({ queryKey: ['sync-status'] })
       })
       .catch(() => {
@@ -39,7 +42,9 @@ export function AppLayout() {
     <div className="flex flex-col h-screen">
       <TopNav />
       <main className="flex-1 overflow-hidden">
-        <Outlet />
+        <ErrorBoundary resetKey={pathname}>
+          <Outlet />
+        </ErrorBoundary>
       </main>
     </div>
   )

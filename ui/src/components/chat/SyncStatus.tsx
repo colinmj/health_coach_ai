@@ -104,13 +104,34 @@ export function SyncStatus() {
   })
 
   async function handleSync() {
+    const preSyncStamps = new Map(
+      integrations?.map((i) => [i.source, i.last_synced_at]) ?? []
+    )
     setSyncing(true)
     try {
       await triggerSync()
-      setTimeout(() => {
-        queryClient.invalidateQueries({ queryKey: ['sync-status'] })
-        setSyncing(false)
-      }, 4000)
+
+      let attempts = 0
+      const poll = setInterval(async () => {
+        attempts++
+        try {
+          const fresh = await getSyncStatus()
+          const anyUpdated = fresh.some(
+            (f) => preSyncStamps.get(f.source) !== f.last_synced_at
+          )
+          if (anyUpdated || attempts >= 10) {
+            clearInterval(poll)
+            queryClient.invalidateQueries({ queryKey: ['sync-status'] })
+            queryClient.invalidateQueries({ queryKey: ['profile'] })
+            setSyncing(false)
+          }
+        } catch {
+          if (attempts >= 10) {
+            clearInterval(poll)
+            setSyncing(false)
+          }
+        }
+      }, 3000)
     } catch {
       setSyncing(false)
     }

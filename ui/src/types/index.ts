@@ -142,9 +142,27 @@ export interface ManualWorkoutSet {
   rpe: number | null
 }
 
+export type WeightUnit = 'kg' | 'lbs'
+
+export interface HevyExerciseTemplate {
+  template_id: string
+  title: string
+  exercise_type: string | null
+  equipment: string | null
+  primary_muscle_group: string | null
+  is_custom: boolean
+  /** True if the user has logged this exercise before */
+  used: boolean
+}
+
 export interface ManualWorkoutExercise {
   name: string
   sets: ManualWorkoutSet[]
+  /** Display/edit unit for this lift. Set weights are always stored as weight_kg. */
+  weight_unit?: WeightUnit
+  matched_template_id?: string | null
+  matched_title?: string | null
+  match_score?: number | null
 }
 
 export interface ParsedWorkout {
