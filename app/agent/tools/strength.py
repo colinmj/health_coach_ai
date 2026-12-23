@@ -3,7 +3,7 @@ import json
 from langchain_core.tools import tool
 
 import analytics.hevy as hevy
-import analytics.manual_workout as manual_workout_analytics
+import analytics.strength as manual_workout_analytics
 from db.schema import get_connection, get_request_user_id
 
 KG_TO_LBS = 2.20462
