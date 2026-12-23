@@ -78,6 +78,7 @@ def db():
         "agent.tools.goals",
         "agent.tools._config",
         "agent.sessions",
+        "features.goals.service",
         "db.queries.metrics",
         "integrations.hevy.client",
         "integrations.hevy.sync",
