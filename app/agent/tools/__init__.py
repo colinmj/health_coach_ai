@@ -52,6 +52,7 @@ from agent.tools.food_correlations import (
 )
 from agent.tools.performance_drivers import get_performance_drivers
 from agent.tools.form_analysis import get_form_analyses, get_form_progression, get_form_vs_strength
+from agent.tools.routine_builder import create_hevy_routine, get_hevy_routines
 
 def _cap_tool_output(result: str, max_rows: int = 150, max_chars: int = 6000) -> str:
     """Truncate large tool results to keep input tokens under control."""
@@ -114,6 +115,8 @@ TOOL_REGISTRY: list[tuple] = [
     (get_form_analyses,                  set(),                             {}),
     (get_form_progression,               {"strength"},                      {"strength": "hevy"}),
     (get_form_vs_strength,               {"strength"},                      {"strength": "hevy"}),
+    (get_hevy_routines,                  {"strength"},                      {"strength": "hevy"}),
+    (create_hevy_routine,                {"strength"},                      {"strength": "hevy"}),
 ]
 
 
