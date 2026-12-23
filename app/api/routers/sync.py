@@ -6,49 +6,13 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 
 from api.auth import get_current_user_id
 from db.connection import get_connection
-from integrations.catalog import SOURCE_META
-from integrations.credentials import needs_sync
-from integrations.hevy.sync import sync_workouts
-from integrations.whoop.sync import sync_whoop
-from integrations.withings.sync import sync_withings
-# DISABLED: from integrations.oura.sync import sync_oura
-from integrations.cronometer.sync import auto_sync_csv
+from features.bloodwork.service import import_bloodwork
+from features.form_analysis.analysis import SUPPORTED_EXERCISES, analyze_video, save_form_analysis
+from integrations.sync_runner import get_sync_status, import_cronometer_csv, run_pending_syncs
 # DISABLED: from integrations.strong.sync import sync_strong_csv
 # DISABLED: from integrations.apple_health.sync import sync_apple_health_xml
-from features.bloodwork.extraction import extract_biomarkers, upsert_biomarkers
-from features.form_analysis.analysis import SUPPORTED_EXERCISES, analyze_video, save_form_analysis
 
 router = APIRouter(prefix="/sync", tags=["sync"])
-
-
-def _run_pending_syncs(user_id: int) -> None:
-    from db.context import set_current_user_id
-    set_current_user_id(user_id)
-
-    with get_connection() as conn:
-        rows = conn.execute(
-            """
-            SELECT source FROM user_integrations
-            WHERE user_id = %s AND auth_type IN ('oauth', 'api_key') AND is_active = TRUE
-            """,
-            (user_id,),
-        ).fetchall()
-
-    connected = {row["source"] for row in rows}
-
-    _SYNC_HANDLERS = {
-        "hevy":     sync_workouts,
-        "whoop":    sync_whoop,
-        "withings": sync_withings,
-        # DISABLED: "oura": sync_oura,
-    }
-
-    for source, handler in _SYNC_HANDLERS.items():
-        if source in connected and needs_sync(user_id, source):
-            try:
-                handler()
-            except Exception as e:
-                print(f"[sync] {source} failed: {e}")
 
 
 @router.post("/trigger")
@@ -61,7 +25,7 @@ async def trigger_sync(
     Returns immediately — sync runs in the background.
     Cronometer is excluded (manual CSV upload only).
     """
-    background_tasks.add_task(_run_pending_syncs, user_id)
+    background_tasks.add_task(run_pending_syncs, user_id)
     return {"status": "sync started"}
 
 
@@ -78,16 +42,9 @@ async def upload_csv(
     """
     content = await file.read()
     try:
-        with get_connection() as conn:
-            result = auto_sync_csv(content, user_id, conn)
-            conn.execute(
-                "UPDATE user_integrations SET last_synced_at=NOW() WHERE user_id=%s AND source='cronometer'",
-                (user_id,),
-            )
-            conn.commit()
+        return import_cronometer_csv(user_id, content)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    return result
 
 
 # DISABLED: Strong upload endpoint — uncomment to re-enable (also restore import above)
@@ -151,14 +108,7 @@ async def upload_bloodwork(
     content = await file.read()
     content_type = file.content_type or "application/pdf"
     try:
-        rows = extract_biomarkers(content, content_type)
-        with get_connection() as conn:
-            count = upsert_biomarkers(rows, user_id, conn)
-            conn.execute(
-                "UPDATE user_integrations SET last_synced_at=NOW() WHERE user_id=%s AND source='bloodwork'",
-                (user_id,),
-            )
-            conn.commit()
+        count = import_bloodwork(user_id, content, content_type)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     return {"biomarkers_imported": count}
@@ -214,25 +164,4 @@ def list_form_analyses(user_id: int = Depends(get_current_user_id)) -> list[dict
 
 @router.get("/status")
 def sync_status(user_id: int = Depends(get_current_user_id)) -> list[dict]:
-    with get_connection() as conn:
-        rows = conn.execute(
-            """
-            SELECT source, auth_type, last_synced_at, is_active,
-                   (access_token IS NOT NULL) AS authorized,
-                   needs_reauth
-            FROM user_integrations
-            WHERE user_id = %s
-            ORDER BY source
-            """,
-            (user_id,),
-        ).fetchall()
-
-    result = []
-    for row in rows:
-        meta = SOURCE_META.get(row["source"], {})
-        result.append({
-            **dict(row),
-            "data_types": meta.get("data_types", []),
-            "label": meta.get("label", row["source"]),
-        })
-    return result
+    return get_sync_status(user_id)

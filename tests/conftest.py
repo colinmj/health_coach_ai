@@ -81,6 +81,7 @@ def db():
         "features.goals.service",
         "features.profile.service",
         "integrations.credentials",
+        "integrations.sync_runner",
         "db.queries.metrics",
         "integrations.hevy.client",
         "integrations.hevy.sync",
