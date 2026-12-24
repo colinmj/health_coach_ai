@@ -80,7 +80,7 @@ export interface Insight {
 
 export interface SyncIntegration {
   source: string
-  auth_type: 'oauth' | 'api_key' | 'upload'
+  auth_type: 'oauth' | 'upload'
   last_synced_at: string | null
   is_active: boolean
   authorized: boolean
@@ -113,7 +113,7 @@ export interface ProgramBlock {
 export interface TrainingProgram {
   id: string
   name: string
-  type: 'hevy' | 'manual'
+  type: 'hevy'
   goal_type: string | null
   training_iq_at_generation: string | null
   version: number
@@ -135,14 +135,6 @@ export interface TrainingBlock {
   created_at: string
 }
 
-export interface ManualWorkoutSet {
-  set_index: number
-  set_type: string
-  weight_kg: number | null
-  reps: number | null
-  rpe: number | null
-}
-
 export type WeightUnit = 'kg' | 'lbs'
 
 export interface HevyExerciseTemplate {
@@ -156,10 +148,17 @@ export interface HevyExerciseTemplate {
   used: boolean
 }
 
-export interface ManualWorkoutExercise {
+export interface ParsedWorkoutSet {
+  set_index: number
+  set_type: string
+  weight_kg: number | null
+  reps: number | null
+  rpe: number | null
+}
+
+export interface ParsedWorkoutExercise {
   name: string
-  sets: ManualWorkoutSet[]
-  /** Display/edit unit for this lift. Set weights are always stored as weight_kg. */
+  sets: ParsedWorkoutSet[]
   weight_unit?: WeightUnit
   matched_template_id?: string | null
   matched_title?: string | null
@@ -169,7 +168,7 @@ export interface ManualWorkoutExercise {
 export interface ParsedWorkout {
   title: string | null
   date: string | null
-  exercises: ManualWorkoutExercise[]
+  exercises: ParsedWorkoutExercise[]
   warnings: string[]
 }
 

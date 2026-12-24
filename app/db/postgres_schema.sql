@@ -97,7 +97,7 @@ CREATE TABLE IF NOT EXISTS user_integrations (
     id               SERIAL      PRIMARY KEY,
     user_id          INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     source           TEXT        NOT NULL,  -- 'hevy' | 'whoop' | 'withings' | 'cronometer' | etc.
-    auth_type        TEXT        NOT NULL DEFAULT 'api_key' CHECK (auth_type IN ('oauth', 'api_key', 'upload')),
+    auth_type        TEXT        NOT NULL DEFAULT 'oauth' CHECK (auth_type IN ('oauth', 'upload')),
     is_active        BOOLEAN     NOT NULL DEFAULT TRUE,
     access_token     TEXT,
     refresh_token    TEXT,
@@ -780,8 +780,8 @@ CREATE TABLE IF NOT EXISTS training_programs (
     user_id                   INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     version                   INTEGER     NOT NULL DEFAULT 1,
     name                      TEXT        NOT NULL,
-    type                      TEXT        NOT NULL DEFAULT 'manual'
-                                          CHECK (type IN ('hevy', 'manual')),
+    type                      TEXT        NOT NULL DEFAULT 'hevy'
+                                          CHECK (type IN ('hevy')),
     goal_type                 TEXT        CHECK (goal_type IN ('cut', 'bulk', 'recomp', 'strength', 'athletic')),
     training_iq_at_generation TEXT        CHECK (training_iq_at_generation IN ('beginner', 'novice', 'intermediate', 'advanced', 'elite')),
     blocks                    JSONB       NOT NULL,

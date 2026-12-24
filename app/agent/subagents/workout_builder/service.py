@@ -158,7 +158,7 @@ def sync_program_to_hevy(user_id: int, program_id: str) -> dict:
     """Core logic for syncing a training program to Hevy.
 
     Returns: {routines_created, routines_skipped, folder_id, hevy_synced_at}
-    Raises ValueError if the program has type='manual' or is not found.
+    Raises ValueError if the program is not found or not type='hevy'.
     """
     with get_connection() as conn:
         row = conn.execute(

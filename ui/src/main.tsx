@@ -92,7 +92,9 @@ createRoot(document.getElementById('root')!).render(
                               <Route index element={<Navigate to="/training/form-analyzer" replace />} />
                               <Route path="form-analyzer" element={<FormCheckPage />} />
                               <Route path="workout-builder" element={<WorkoutBuilderPage />} />
-                              <Route path="physique" element={<PhysiquePage />} />
+                              {import.meta.env.VITE_FEATURE_PHYSIQUE === 'true' && (
+                                <Route path="physique" element={<PhysiquePage />} />
+                              )}
                             </Route>
                           </Route>
                         </Route>

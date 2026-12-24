@@ -43,14 +43,6 @@ class TestEncryptionRoundTrip:
 # ---------------------------------------------------------------------------
 
 class TestHevyClientHeaders:
-    def test_api_key_sets_header(self):
-        from integrations.hevy.client import HevyClient
-
-        client = HevyClient(api_key="my-api-key")
-        assert client._client.headers.get("api-key") == "my-api-key"
-        assert "Authorization" not in client._client.headers
-        client._client.close()
-
     def test_access_token_sets_bearer_header(self):
         from integrations.hevy.client import HevyClient
 
@@ -58,12 +50,6 @@ class TestHevyClientHeaders:
         assert client._client.headers.get("Authorization") == "Bearer my-token"
         assert "api-key" not in client._client.headers
         client._client.close()
-
-    def test_no_auth_raises(self):
-        from integrations.hevy.client import HevyClient
-
-        with pytest.raises(ValueError, match="api_key or access_token"):
-            HevyClient()
 
 
 # ---------------------------------------------------------------------------
@@ -165,49 +151,6 @@ class TestTokenRefresh:
 # ---------------------------------------------------------------------------
 # Reconnect over API-key row flips auth_type
 # ---------------------------------------------------------------------------
-
-class TestOAuthReconnectFlipsAuthType:
-    def test_reconnect_via_oauth_replaces_api_key_row(self, db):
-        """oauth_callback ON CONFLICT must update auth_type so api_key row becomes oauth."""
-        user_id = db._test_ids["user_id"]
-
-        db.execute(
-            "INSERT INTO user_integrations (user_id, source, auth_type, access_token) "
-            "VALUES (%s, 'hevy', 'api_key', 'plain-key') "
-            "ON CONFLICT (user_id, source) DO UPDATE SET auth_type = 'api_key', access_token = 'plain-key'",
-            (user_id,),
-        )
-
-        fake_tokens = {
-            "access_token": "new-tok",
-            "refresh_token": "ref",
-            "expires_in": 3600,
-            "user_id": "hevy-uid-1",
-        }
-
-        from contextlib import contextmanager
-
-        @contextmanager
-        def _get_conn():
-            yield db
-
-        with patch.dict(os.environ, _TOKEN_ENV), \
-             patch("integrations.oauth.get_connection") as mock_gc, \
-             patch("integrations.oauth.verify_state", return_value=user_id), \
-             patch("integrations.oauth.exchange_tokens", return_value=fake_tokens), \
-             patch.object(db, "commit"):
-            mock_gc.side_effect = _get_conn
-
-            from api.routers.oauth import oauth_callback
-            oauth_callback(provider="hevy", code="code", state="state")
-
-        row = db.execute(
-            "SELECT auth_type FROM user_integrations WHERE user_id = %s AND source = 'hevy'",
-            (user_id,),
-        ).fetchone()
-        assert row is not None
-        assert row["auth_type"] == "oauth"
-
 
 # ---------------------------------------------------------------------------
 # create_workout retries after 401

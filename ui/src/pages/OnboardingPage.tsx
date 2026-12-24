@@ -13,7 +13,7 @@ import { RefreshCw, Upload } from 'lucide-react'
 interface Integration {
   source: string
   data_types: string[]
-  auth_type: 'oauth' | 'api_key' | 'upload'
+  auth_type: 'oauth' | 'upload'
   label: string
   description: string
   env_key: string | null
@@ -23,7 +23,6 @@ const SETUP_NOTES: Record<string, { text: string; inputLabel?: string; inputPlac
   hevy: {
     text: 'Connect your Hevy account to sync workouts automatically.',
     oauthProvider: 'hevy',
-    // DEV-only API key fallback is rendered separately via import.meta.env.DEV
   },
   // DISABLED: oura — uncomment to re-enable
   // oura: {
@@ -291,9 +290,7 @@ export function OnboardingPage() {
                       )}>
                         {i.auth_type === 'upload'
                           ? <><Upload className="inline h-3 w-3 mr-0.5" />Upload</>
-                          : i.auth_type === 'oauth'
-                            ? 'OAuth'
-                            : 'API Key'
+                          : 'OAuth'
                         }
                       </span>
                     </div>
@@ -359,20 +356,6 @@ export function OnboardingPage() {
                             id={`cred-${i.source}`}
                             type="password"
                             placeholder={note.inputPlaceholder}
-                            value={credentials[i.source] ?? ''}
-                            onChange={(e) => setCredentials((prev) => ({ ...prev, [i.source]: e.target.value }))}
-                          />
-                        </div>
-                      )}
-                      {import.meta.env.DEV && i.source === 'hevy' && note?.oauthProvider && (
-                        <div className="space-y-1.5">
-                          <Label htmlFor={`cred-${i.source}`} className="text-xs text-muted-foreground">
-                            Hevy API Key (dev only)
-                          </Label>
-                          <Input
-                            id={`cred-${i.source}`}
-                            type="password"
-                            placeholder="Paste your Hevy API key…"
                             value={credentials[i.source] ?? ''}
                             onChange={(e) => setCredentials((prev) => ({ ...prev, [i.source]: e.target.value }))}
                           />

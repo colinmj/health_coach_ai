@@ -315,7 +315,7 @@ interface AvailableIntegration {
   source: string
   label: string
   description: string
-  auth_type: 'oauth' | 'api_key' | 'upload'
+  auth_type: 'oauth' | 'upload'
   data_types: string[]
 }
 
@@ -329,11 +329,9 @@ function IntegrationCard({
   available: AvailableIntegration
   connected: SyncIntegration | undefined
   onDisconnect: () => void
-  onConnect: (apiKey?: string) => void
+  onConnect: () => void
   onConnectOAuth: () => void
 }) {
-  const [showKeyInput, setShowKeyInput] = useState(false)
-  const [keyValue, setKeyValue] = useState('')
   const [working, setWorking] = useState(false)
 
   const isConnected = !!connected
@@ -341,11 +339,9 @@ function IntegrationCard({
   async function handleConnect() {
     setWorking(true)
     try {
-      await onConnect(keyValue || undefined)
+      await onConnect()
     } finally {
       setWorking(false)
-      setShowKeyInput(false)
-      setKeyValue('')
     }
   }
 
@@ -391,19 +387,7 @@ function IntegrationCard({
             </Button>
           )}
 
-          {/* API key — show input or connect button */}
-          {available.auth_type === 'api_key' && !isConnected && !showKeyInput && (
-            <Button size="sm" variant="outline" onClick={() => setShowKeyInput(true)}>
-              Connect
-            </Button>
-          )}
-          {available.auth_type === 'api_key' && isConnected && (
-            <Button size="sm" variant="ghost" className="text-xs text-muted-foreground" onClick={() => setShowKeyInput((v) => !v)}>
-              Update key
-            </Button>
-          )}
-
-          {/* Disable (upload) / Disconnect (oauth, api_key) */}
+          {/* Disable (upload) / Disconnect (oauth) */}
           {isConnected && available.auth_type === 'upload' && (
             <Button size="sm" variant="ghost" className="text-xs text-muted-foreground" disabled={working} onClick={handleDisconnect}>
               {working ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Disable'}
@@ -417,24 +401,6 @@ function IntegrationCard({
         </div>
       </div>
 
-      {/* API key input */}
-      {showKeyInput && (
-        <div className="flex gap-2 mt-1">
-          <Input
-            type="password"
-            placeholder="Paste API key…"
-            value={keyValue}
-            onChange={(e) => setKeyValue(e.target.value)}
-            className="h-8 text-sm"
-          />
-          <Button size="sm" disabled={!keyValue || working} onClick={handleConnect}>
-            {working ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Save'}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => { setShowKeyInput(false); setKeyValue('') }}>
-            Cancel
-          </Button>
-        </div>
-      )}
     </div>
   )
 }
@@ -527,8 +493,8 @@ function IntegrationsTab() {
 
   const assignments = { ...dataImports, ...pendingAssignments }
 
-  async function handleConnect(source: string, apiKey?: string) {
-    await createIntegrations([source], apiKey ? { [source]: apiKey } : {})
+  async function handleConnect(source: string) {
+    await createIntegrations([source], {})
     queryClient.invalidateQueries({ queryKey: ['sync-status'] })
   }
 
@@ -554,7 +520,7 @@ function IntegrationsTab() {
             key={avail.source}
             available={avail}
             connected={connectedMap.get(avail.source)}
-            onConnect={(apiKey) => handleConnect(avail.source, apiKey)}
+            onConnect={() => handleConnect(avail.source)}
             onDisconnect={() => handleDisconnect(avail.source)}
             onConnectOAuth={() => startOAuth(avail.source)}
           />

@@ -13,7 +13,7 @@ import analytics.compliance as compliance_analytics
 from db.connection import get_connection
 from db.context import get_request_user_id
 from agent.models import FAST_MODEL
-from agent.tools._config import _DOMAIN_ALLOWLIST, _CONFIDENCE_RANK, DEFAULT_SOURCES, build_source_map
+from agent.tools._config import _DOMAIN_ALLOWLIST, _CONFIDENCE_RANK, build_source_map
 
 logger = logging.getLogger(__name__)
 

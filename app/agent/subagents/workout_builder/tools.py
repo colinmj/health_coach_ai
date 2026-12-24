@@ -14,7 +14,6 @@ from db.connection import get_connection
 from db.context import get_request_user_id
 
 _VALID_GOAL_TYPES = {"cut", "bulk", "recomp", "strength", "athletic"}
-_VALID_PROGRAM_TYPES = {"hevy", "manual"}
 
 
 # ---------------------------------------------------------------------------
@@ -108,7 +107,6 @@ def save_training_program(
     name: str,
     goal_type: str,
     blocks_json: str,
-    program_type: str = "manual",
 ) -> str:
     """Save a generated training program to the database.
 
@@ -138,9 +136,6 @@ def save_training_program(
       ]
     }
 
-    program_type: "hevy" if the user has Hevy connected; "manual" otherwise.
-      Only "hevy" programs can later be synced to Hevy.
-
     Deactivates any currently active program before saving the new one as active.
     Returns JSON with the new program id and metadata."""
     user_id = get_request_user_id()
@@ -153,17 +148,11 @@ def save_training_program(
     if goal_type not in _VALID_GOAL_TYPES:
         return json.dumps({"error": f"goal_type must be one of {sorted(_VALID_GOAL_TYPES)}"})
 
-    if program_type not in _VALID_PROGRAM_TYPES:
-        program_type = "manual"
-
     with get_connection() as conn:
         iq_row = conn.execute(
-            "SELECT training_iq, workout_source FROM users WHERE id = %s", (user_id,)
+            "SELECT training_iq FROM users WHERE id = %s", (user_id,)
         ).fetchone()
         iq = iq_row["training_iq"] if iq_row else None
-
-        if not (iq_row and iq_row["workout_source"] == "hevy"):
-            program_type = "manual"
 
         conn.execute(
             "UPDATE training_programs SET is_active = FALSE WHERE user_id = %s AND is_active = TRUE",
@@ -174,17 +163,17 @@ def save_training_program(
             """
             INSERT INTO training_programs
                 (user_id, name, type, goal_type, training_iq_at_generation, blocks, is_active)
-            VALUES (%s, %s, %s, %s, %s, %s::jsonb, TRUE)
+            VALUES (%s, %s, 'hevy', %s, %s, %s::jsonb, TRUE)
             RETURNING id::text, version, created_at
             """,
-            (user_id, name, program_type, goal_type, iq, json.dumps(blocks)),
+            (user_id, name, goal_type, iq, json.dumps(blocks)),
         ).fetchone()
 
     return json.dumps({
         "program_id": row["id"],
         "version": row["version"],
         "name": name,
-        "type": program_type,
+        "type": "hevy",
         "goal_type": goal_type,
         "training_iq_at_generation": iq,
         "created_at": row["created_at"].isoformat() if hasattr(row["created_at"], "isoformat") else row["created_at"],

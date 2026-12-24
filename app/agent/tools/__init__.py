@@ -1,7 +1,6 @@
 import copy as _copy
 import json as _json
 
-from agent.tools._config import DEFAULT_SOURCES
 from agent.tools.strength import (
     get_exercise_prs,
     get_workout_1rm_history,
@@ -124,7 +123,7 @@ TOOL_REGISTRY: list[tuple] = [
 ]
 
 
-def build_tools(source_map: dict[str, str] = DEFAULT_SOURCES) -> list:
+def build_tools(source_map: dict[str, str]) -> list:
     """Return tools whose required domains and sources are satisfied by source_map."""
     active_domains = set(source_map.keys())
     tools = []
@@ -136,7 +135,3 @@ def build_tools(source_map: dict[str, str] = DEFAULT_SOURCES) -> list:
             wrapped.func = lambda *a, _orig=orig, **kw: _cap_tool_output(_orig(*a, **kw))
             tools.append(wrapped)
     return tools
-
-
-# Default: all tools (single-user local mode)
-TOOLS = build_tools()

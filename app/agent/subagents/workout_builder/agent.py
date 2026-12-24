@@ -27,6 +27,7 @@ from agent.subagents.workout_builder.tools import (
 )
 from agent.tools.strength import get_exercise_list, get_exercise_prs
 from agent.tools.recovery import get_recovery
+from agent.tools._config import build_source_map
 from db.context import get_request_user_id, set_current_user_id
 
 load_dotenv()
@@ -34,8 +35,8 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 
-def build_workout_builder_tools() -> list:
-    return [
+def build_workout_builder_tools(source_map: dict[str, str]) -> list:
+    tools = [
         get_training_profile,
         save_training_program,
         get_training_programs,
@@ -45,8 +46,10 @@ def build_workout_builder_tools() -> list:
         get_block_performance,
         get_exercise_list,
         get_exercise_prs,
-        get_recovery,
     ]
+    if "recovery" in source_map:
+        tools.append(get_recovery)
+    return tools
 
 
 WORKOUT_BUILDER_SYSTEM_PROMPT = """\
@@ -106,9 +109,9 @@ The profile tells you what you already know. Only ask about missing information:
 - **Experienced users only**: preferred training style (powerlifting, hypertrophy, \
   athletic, hybrid)
 - ** Experienced users only**: Ask if they respond better to high volume or low volume
-- **If `hevy_connected = true`**: ask "Would you like this program added to Hevy \
-  so you can log each session directly in the app?" Record their answer — it \
-  determines whether to call `get_exercise_list` before designing.
+- Ask "Would you like this program added to Hevy so you can log each session \
+  directly in the app?" Record their answer — it determines whether to call \
+  `get_exercise_list` before designing.
 
 Ask one question at a time. Wait for the answer before proceeding.
 
@@ -126,8 +129,8 @@ Do not invent or guess IDs — only use IDs returned by `get_exercise_list`. \
 If an exercise you want to include is not in the list, choose the closest \
 alternative that is.
 
-**If the user does not want Hevy sync** (or `hevy_connected = false`): skip \
-`get_exercise_list`. IDs are not needed for manual programs.
+**If the user does not want to sync to Hevy**: skip `get_exercise_list`. \
+IDs are not required for a program the user will follow manually.
 
 ---
 
@@ -195,19 +198,11 @@ to save it. Typical confirmation phrases: "save it", "looks good", "go ahead", \
 
 Once the user confirms:
 
-1. Determine `program_type`:
-   - If `hevy_connected = true` in the profile (user has Hevy integration) → set `program_type = "hevy"`
-   - Otherwise → set `program_type = "manual"`
+1. Call `save_training_program` with the confirmed program.
 
-2. Call `save_training_program` with the confirmed program.
-
-3. After saving:
-   - If `program_type = "hevy"`: confirm the program is saved, then give a \
-     clear call to action — e.g. "Would you like me to add this to Hevy now? \
-     I can push each session as a Hevy routine so it's ready to log." Only \
-     call `sync_program_to_hevy` if the user confirms.
-   - If `program_type = "manual"`: inform the user the program is saved and \
-     visible in the Programs panel. Do NOT mention Hevy sync.
+2. After saving, give a clear call to action — e.g. "Would you like me to add \
+   this to Hevy now? I can push each session as a Hevy routine so it's ready \
+   to log." Only call `sync_program_to_hevy` if the user confirms.
 
 ---
 
@@ -258,6 +253,7 @@ async def astream_run(
         if user_id is None:
             user_id = get_request_user_id()
         set_current_user_id(user_id)
+        source_map = build_source_map(user_id)
         if session_id is None:
             session_id = sessions.create_session(user_id, query, session_type="workout_builder")
             history = []
@@ -275,7 +271,7 @@ async def astream_run(
             model_name=MAIN_MODEL, effort="medium", max_tokens=16000,
             timeout=60, stop=None, max_retries=5,
         )
-        agent = create_react_agent(llm, build_workout_builder_tools(), prompt=prompt)
+        agent = create_react_agent(llm, build_workout_builder_tools(source_map), prompt=prompt)
         input_messages = history + [HumanMessage(content=query)]
 
         final_state = None

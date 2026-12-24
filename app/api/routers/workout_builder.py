@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, field_validator
 
 from agent import sessions
+from agent.tools._config import build_source_map
 from api.auth import get_current_user_id
 from db.context import set_current_user_id
 from agent.subagents.workout_builder import agent as workout_builder_agent
@@ -32,11 +33,16 @@ async def workout_builder_stream(
     request: WorkoutBuilderRequest,
     user_id: int = Depends(get_current_user_id),
 ) -> StreamingResponse:
-    # Checked before streaming starts (a 404 is impossible once the stream begins).
+    # Security first: session ownership checked before feature gate so we don't
+    # leak which sessions exist by returning 400 instead of 404.
     if request.session_id is not None and not await run_in_threadpool(
         sessions.session_belongs_to, user_id, request.session_id
     ):
         raise HTTPException(status_code=404, detail="Session not found")
+
+    source_map = await run_in_threadpool(build_source_map, user_id)
+    if source_map.get("strength") != "hevy":
+        raise HTTPException(status_code=400, detail="Connect Hevy to use the workout builder")
 
     async def generate():
         try:

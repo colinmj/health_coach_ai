@@ -1,7 +1,7 @@
 """Hevy API client.
 
 Docs: https://developers.hevy.com/docs (spec: https://developers.hevy.com/openapi.json)
-Auth: api-key header (API key) or Authorization: Bearer (OAuth)
+Auth: Authorization: Bearer (OAuth only)
 Workouts are returned newest-first by default.
 """
 
@@ -27,17 +27,14 @@ class HevyClient:
     def __init__(
         self,
         *,
-        api_key: str | None = None,
-        access_token: str | None = None,
+        access_token: str,
         on_unauthorized: Callable[[str], str] | None = None,
     ) -> None:
-        if api_key:
-            headers: dict[str, str] = {"api-key": api_key}
-        elif access_token:
-            headers = {"Authorization": f"Bearer {access_token}"}
-        else:
-            raise ValueError("Either api_key or access_token must be provided")
-        self._client = httpx.Client(base_url=_BASE_URL, headers=headers, timeout=30.0)
+        self._client = httpx.Client(
+            base_url=_BASE_URL,
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=30.0,
+        )
         self._on_unauthorized = on_unauthorized
 
     def _request(self, method: str, path: str, **kwargs) -> httpx.Response:
@@ -219,7 +216,7 @@ def get_hevy_client(user_id: int) -> HevyClient:
     """Return a HevyClient for user_id, refreshing the OAuth token if it expires within 5 minutes."""
     with get_connection() as conn:
         row = conn.execute(
-            "SELECT auth_type, access_token, refresh_token, token_expires_at "
+            "SELECT access_token, refresh_token, token_expires_at "
             "FROM user_integrations WHERE user_id = %s AND source = 'hevy'",
             (user_id,),
         ).fetchone()
@@ -227,10 +224,6 @@ def get_hevy_client(user_id: int) -> HevyClient:
     if not row or not row["access_token"]:
         raise RuntimeError("No Hevy credentials found. Connect via Settings.")
 
-    if row["auth_type"] == "api_key":
-        return HevyClient(api_key=decrypt_token(row["access_token"]))
-
-    # OAuth path: check expiry and proactively refresh
     access_token = decrypt_token(row["access_token"])
     refresh_token = decrypt_token(row["refresh_token"])
 

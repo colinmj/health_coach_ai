@@ -5,13 +5,6 @@ from db.connection import get_connection
 _DOMAIN_ALLOWLIST = {"strength", "recovery", "body_composition", "nutrition"}
 _CONFIDENCE_RANK = {"strong": 2, "moderate": 1}
 
-DEFAULT_SOURCES: dict[str, str] = {
-    "strength":         "hevy",
-    "recovery":         "whoop",
-    "body_composition": "withings",
-    "nutrition":        "cronometer",
-}
-
 
 def build_source_map(user_id: int) -> dict[str, str]:
     """Return domain→source map for only the integrations this user has active.

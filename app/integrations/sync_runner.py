@@ -31,7 +31,7 @@ def run_pending_syncs(user_id: int) -> None:
         rows = conn.execute(
             """
             SELECT source FROM user_integrations
-            WHERE user_id = %s AND auth_type IN ('oauth', 'api_key') AND is_active = TRUE
+            WHERE user_id = %s AND auth_type = 'oauth' AND is_active = TRUE
             """,
             (user_id,),
         ).fetchall()
