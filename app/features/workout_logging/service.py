@@ -12,13 +12,13 @@ import httpx
 
 from db.connection import get_connection
 from features.profile.service import get_units
-from features.workout_logging.hevy_manual import (
+from features.workout_logging.log_to_hevy import (
     build_hevy_workout,
     create_on_hevy,
     match_exercises,
     store_hevy_workout,
 )
-from features.workout_logging.manual import parse_workout_input
+from features.workout_logging.parser import parse_workout_input
 from integrations.hevy.templates import ensure_templates, search_templates
 
 logger = logging.getLogger(__name__)

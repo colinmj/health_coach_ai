@@ -71,3 +71,46 @@ def test_save_hevy_errors():
             _save(None, create_side_effect=httpx.HTTPStatusError("bad", request=resp.request, response=resp))
         with pytest.raises(service.HevyUnconfirmed, match="Check Hevy before retrying"):
             _save(None, create_side_effect=ValueError("shape"))
+
+
+def test_parse_match_build_pipeline(conn):
+    """parse_workout_input → match_exercises → build_hevy_workout with Hevy client mocked."""
+    # DB: match_template (fetchone) returns a valid template row
+    conn.execute.return_value.fetchone.return_value = {
+        "template_id": "tid-bench", "title": "Bench Press", "score": 0.95,
+    }
+    # DB: get_templates_by_id (fetchall) returns that same template
+    conn.execute.return_value.fetchall.return_value = [
+        {"template_id": "tid-bench", "title": "Bench Press", "exercise_type": "weight_reps"},
+    ]
+
+    parsed_input = {
+        "title": "Push Day",
+        "date": "2024-01-10",
+        "exercises": [{
+            "name": "Bench Press",
+            "sets": [{"weight_kg": 100.0, "reps": 5, "rpe": None, "set_type": "normal"}],
+            "weight_unit": "kg",
+        }],
+        "warnings": [],
+    }
+    with patch(_P + "get_units", return_value="metric"), \
+         patch(_P + "ensure_templates"), \
+         patch(_P + "parse_workout_input", return_value=parsed_input):
+        parsed = service.parse_for_hevy(1, "Bench 5x100kg", None)
+
+    ex = parsed["exercises"][0]
+    assert ex["matched_template_id"] == "tid-bench"
+    assert ex["matched_title"] == "Bench Press"
+
+    hevy_response = {
+        "id": "hevy-abc", "title": "Push Day",
+        "exercises": [], "start_time": "2024-01-10T12:00:00Z", "end_time": "2024-01-10T13:00:00Z",
+    }
+    with patch(_P + "create_on_hevy", return_value=hevy_response), \
+         patch(_P + "store_hevy_workout", return_value=10):
+        result = service.save_to_hevy(1, parsed)
+
+    assert result["hevy_id"] == "hevy-abc"
+    assert result["workout_id"] == 10
+    assert result["warnings"] == []

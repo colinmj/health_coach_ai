@@ -59,7 +59,7 @@ def _fetch_user_profile(user_id: int) -> dict:
         row = conn.execute(
             """
             SELECT name, units, date_of_birth, sex, height_cm, training_iq,
-                   injuries, health_conditions, workout_source
+                   injuries, health_conditions
             FROM users WHERE id = %s
             """,
             (user_id,),
@@ -119,8 +119,8 @@ def build_context_block(user_id: int, current_session_id: int | None = None, sou
         profile_lines.append(f"- Height: {profile['height_cm']} cm")
     profile_lines.append(f"- Training IQ: {profile.get('training_iq') or 'not set'}")
     profile_lines.extend(_format_health_lines(profile))
-    workout_source = profile.get("workout_source") or "hevy"
-    profile_lines.append(f"- Workout logging: {workout_source}")
+    if "strength" in source_map:
+        profile_lines.append(f"- Workout logging: {source_map['strength']}")
 
     lines = [
         "## User profile\n" + "\n".join(profile_lines) + "\n",

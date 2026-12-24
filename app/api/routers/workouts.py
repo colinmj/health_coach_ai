@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from api.auth import get_current_user_id
 from features.workout_logging import service as logging_service
-from features.workout_logging.hevy_manual import WorkoutValidationError
+from features.workout_logging.log_to_hevy import WorkoutValidationError
 
 router = APIRouter(prefix="/workouts", tags=["workouts"])
 

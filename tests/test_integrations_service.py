@@ -26,7 +26,7 @@ def test_delete_integration_clears_imports_and_resets_workout_source(db, user):
     credentials.save_data_imports(user, {"strength_workouts": "hevy", "nutrition": "cronometer"})
     credentials.delete_integration(user, "hevy")
     assert credentials.get_data_imports(user) == {"nutrition": "cronometer"}
-    assert _workout_source(db, user) == "manual"
+    assert _workout_source(db, user) is None
 
 
 def test_save_data_imports_upserts(db, user):

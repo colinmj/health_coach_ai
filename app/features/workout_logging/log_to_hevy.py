@@ -1,7 +1,7 @@
 """Log workouts described as free-text or photos to Hevy.
 
 Pipeline:
-  1. parse_workout_input  — features/workout_logging/manual.py; Claude extracts structured JSON (weights in kg)
+  1. parse_workout_input  — features/workout_logging/parser.py; Claude extracts structured JSON (weights in kg)
   2. match_exercises      — every exercise is matched to a Hevy exercise template (required by Hevy)
   3. build_hevy_workout   — validate and convert to Hevy's request shape
   4. create_on_hevy       — POST /v1/workouts

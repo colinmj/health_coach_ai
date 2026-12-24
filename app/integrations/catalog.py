@@ -9,15 +9,6 @@ CATALOGUE = [
         "data_types":  ["strength_workouts"],
         "env_key":     None,
     },
-    # DISABLED: Strong — uncomment to re-enable
-    # {
-    #     "source":      "strong",
-    #     "label":       "Strong",
-    #     "description": "Strength workout history — CSV export",
-    #     "auth_type":   "upload",
-    #     "data_types":  ["strength_workouts"],
-    #     "env_key":     None,
-    # },
     {
         "source":      "whoop",
         "label":       "Whoop",

@@ -1,5 +1,5 @@
 -- Adonis AI: Canonical Exercise Library Seed
--- Generated for manual mode users (non-Hevy)
+-- Used for Hevy template matching (fuzzy name → template_id lookup)
 -- Do not modify this file manually; update exercises_seed.json and regenerate
 
 INSERT INTO exercises (

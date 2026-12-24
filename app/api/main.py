@@ -6,7 +6,6 @@ from api.routers import auth, chat, oauth, sessions, sync, goals, insights, inte
 from api.routers import stripe as stripe_router
 from api.routers import user as user_router
 from api.routers import workout_builder as workout_builder_router
-from api.routers import manual_workout as manual_workout_router
 from api.routers import progress_photos as progress_photos_router
 from api.routers import workouts as workouts_router
 from api.routers import hevy_webhook as hevy_webhook_router
@@ -38,7 +37,6 @@ app.include_router(profile.router)
 app.include_router(stripe_router.router)
 app.include_router(user_router.router)
 app.include_router(workout_builder_router.router)
-app.include_router(manual_workout_router.router)
 app.include_router(progress_photos_router.router)
 app.include_router(workouts_router.router)
 app.include_router(hevy_webhook_router.router)

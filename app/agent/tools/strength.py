@@ -3,7 +3,6 @@ import json
 from langchain_core.tools import tool
 
 import analytics.hevy as hevy
-import analytics.strength as manual_workout_analytics
 from db.connection import get_connection
 from db.context import get_request_user_id
 
@@ -11,19 +10,16 @@ KG_TO_LBS = 2.20462
 
 
 def _user_prefs() -> dict:
-    """Return workout_source and units for the current user."""
+    """Return units for the current user."""
     user_id = get_request_user_id()
     with get_connection() as conn:
         row = conn.execute(
-            "SELECT workout_source, units FROM users WHERE id = %s",
+            "SELECT units FROM users WHERE id = %s",
             (user_id,),
         ).fetchone()
     if not row:
-        return {"source": "hevy", "units": "metric"}
-    return {
-        "source": row["workout_source"] or "hevy",
-        "units": row["units"] or "metric",
-    }
+        return {"units": "metric"}
+    return {"units": row["units"] or "metric"}
 
 
 def _maybe_convert_kg(rows: list[dict], units: str) -> list[dict]:
@@ -46,16 +42,12 @@ def _maybe_convert_kg(rows: list[dict], units: str) -> list[dict]:
 def get_exercise_prs(exercise_template_id: str = "") -> str:
     """Return all-time best estimated 1RM per exercise.
     Optionally pass an exercise_template_id to filter to one exercise.
-    Routes to manual workout data if the user's workout_source is 'manual'.
     Weight fields are already in the user's preferred units:
-    pr_1rm_kg (metric) or pr_1rm_lbs (imperial); pr_weight_kg/lbs, pr_reps, workout_title, pr_date (hevy)."""
+    pr_1rm_kg (metric) or pr_1rm_lbs (imperial); pr_weight_kg/lbs, pr_reps, workout_title, pr_date."""
     user_id = get_request_user_id()
     prefs = _user_prefs()
     eid = exercise_template_id.strip() or None
-    if prefs["source"] == "manual":
-        rows = manual_workout_analytics.get_exercise_prs(user_id=user_id, exercise_id=eid)
-    else:
-        rows = hevy.get_exercise_prs(user_id=user_id, exercise_template_id=eid)
+    rows = hevy.get_exercise_prs(user_id=user_id, exercise_template_id=eid)
     return json.dumps(_maybe_convert_kg(rows, prefs["units"]))
 
 
@@ -74,20 +66,12 @@ def get_workout_1rm_history(
     eid = exercise_template_id.strip() or None
     since_ = since.strip() or None
     until_ = until.strip() or None
-    if prefs["source"] == "manual":
-        rows = manual_workout_analytics.get_1rm_history(
-            user_id=user_id,
-            exercise_id=eid,
-            since=since_,
-            until=until_,
-        )
-    else:
-        rows = hevy.get_workout_1rm_history(
-            user_id=user_id,
-            exercise_template_id=eid,
-            since=since_,
-            until=until_,
-        )
+    rows = hevy.get_workout_1rm_history(
+        user_id=user_id,
+        exercise_template_id=eid,
+        since=since_,
+        until=until_,
+    )
     return json.dumps(_maybe_convert_kg(rows, prefs["units"]))
 
 
@@ -105,12 +89,6 @@ def get_workout_performance(
     prefs = _user_prefs()
     since_ = since.strip() or None
     until_ = until.strip() or None
-    if prefs["source"] == "manual":
-        return json.dumps(manual_workout_analytics.get_workout_performance(
-            user_id=user_id,
-            since=since_,
-            until=until_,
-        ))
     return json.dumps(hevy.get_workout_performance(
         user_id=user_id,
         since=since_,
@@ -140,14 +118,9 @@ def get_recent_workouts(
     since_ = since.strip() or None
     until_ = until.strip() or None
     title_ = workout_title.strip() or None
-    if prefs["source"] == "manual":
-        rows = manual_workout_analytics.get_recent_workouts(
-            user_id=user_id, n_workouts=n, since=since_, until=until_
-        )
-    else:
-        rows = hevy.get_recent_workouts(
-            user_id=user_id, n_workouts=n, since=since_, until=until_, workout_title=title_
-        )
+    rows = hevy.get_recent_workouts(
+        user_id=user_id, n_workouts=n, since=since_, until=until_, workout_title=title_
+    )
     return json.dumps(_maybe_convert_kg(rows, prefs["units"]))
 
 
@@ -155,10 +128,6 @@ def get_recent_workouts(
 def get_exercise_list() -> str:
     """Return all known exercises with their template IDs and how many sessions they appear in.
     Use this to look up exercise_template_id values for other tools.
-    Routes to manual workout data if the user's workout_source is 'manual'.
     Returns a JSON list of records with fields: exercise_template_id, exercise_title, session_count."""
     user_id = get_request_user_id()
-    prefs = _user_prefs()
-    if prefs["source"] == "manual":
-        return json.dumps(manual_workout_analytics.get_exercise_list(user_id=user_id))
     return json.dumps(hevy.get_exercise_template_ids(user_id=user_id))

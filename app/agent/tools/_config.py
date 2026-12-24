@@ -16,9 +16,8 @@ DEFAULT_SOURCES: dict[str, str] = {
 def build_source_map(user_id: int) -> dict[str, str]:
     """Return domain→source map for only the integrations this user has active.
 
-    Strength source is determined by users.workout_source (not user_integrations),
-    defaulting to 'manual' if unset. All other domains require an active row in
-    user_integrations.
+    Strength is included only when the user has Hevy connected (workout_source = 'hevy').
+    All other domains require an active row in user_integrations.
     """
     with get_connection() as conn:
         integration_rows = conn.execute(
@@ -32,10 +31,10 @@ def build_source_map(user_id: int) -> dict[str, str]:
     connected = {row["source"] for row in integration_rows}
     source_map: dict[str, str] = {}
 
-    # Strength — determined by workout_source on the user profile, never assumed
-    workout_source = (user_row.get("workout_source") if user_row else None) or "manual"
-    if workout_source in ("hevy", "manual", "strong"):
-        source_map["strength"] = workout_source
+    # Strength — only when Hevy is connected
+    workout_source = (user_row.get("workout_source") if user_row else None)
+    if workout_source == "hevy":
+        source_map["strength"] = "hevy"
 
     # Recovery
     if "whoop" in connected:

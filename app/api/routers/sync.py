@@ -7,7 +7,6 @@ from fastapi.concurrency import run_in_threadpool
 from api.auth import get_current_user_id
 from features.bloodwork.service import import_bloodwork
 from integrations.sync_runner import get_sync_status, import_cronometer_csv, run_pending_syncs
-# DISABLED: from integrations.strong.sync import sync_strong_csv
 # DISABLED: from integrations.apple_health.sync import sync_apple_health_xml
 
 router = APIRouter(prefix="/sync", tags=["sync"])
@@ -43,26 +42,6 @@ async def upload_csv(
         return await run_in_threadpool(import_cronometer_csv, user_id, content)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-
-
-# DISABLED: Strong upload endpoint — uncomment to re-enable (also restore import above)
-# @router.post("/upload-strong")
-# async def upload_strong(
-#     file: UploadFile = File(...),
-#     user_id: int = Depends(get_current_user_id),
-# ) -> dict:
-#     content = await file.read()
-#     try:
-#         with get_connection() as conn:
-#             count = sync_strong_csv(content, user_id, conn)
-#             conn.execute(
-#                 "UPDATE user_integrations SET last_synced_at=NOW() WHERE user_id=%s AND source='strong'",
-#                 (user_id,),
-#             )
-#             conn.commit()
-#     except ValueError as exc:
-#         raise HTTPException(status_code=422, detail=str(exc))
-#     return {"workouts_imported": count}
 
 
 # DISABLED: Apple Health upload endpoint — uncomment to re-enable (also restore import above)

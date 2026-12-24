@@ -173,9 +173,3 @@ export interface ParsedWorkout {
   warnings: string[]
 }
 
-export interface ManualWorkout {
-  id: number
-  title: string | null
-  start_time: string | null
-  logged_at: string
-}

@@ -14,12 +14,6 @@ DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_tables WHERE tablename = 'hevy_workouts'     AND schemaname = 'workout') THEN ALTER TABLE workout.hevy_workouts     SET SCHEMA public; END IF;
     IF EXISTS (SELECT FROM pg_tables WHERE tablename = 'hevy_exercises'    AND schemaname = 'workout') THEN ALTER TABLE workout.hevy_exercises    SET SCHEMA public; END IF;
     IF EXISTS (SELECT FROM pg_tables WHERE tablename = 'hevy_sets'         AND schemaname = 'workout') THEN ALTER TABLE workout.hevy_sets         SET SCHEMA public; END IF;
-    IF EXISTS (SELECT FROM pg_tables WHERE tablename = 'strong_workouts'   AND schemaname = 'workout') THEN ALTER TABLE workout.strong_workouts   SET SCHEMA public; END IF;
-    IF EXISTS (SELECT FROM pg_tables WHERE tablename = 'strong_exercises'  AND schemaname = 'workout') THEN ALTER TABLE workout.strong_exercises  SET SCHEMA public; END IF;
-    IF EXISTS (SELECT FROM pg_tables WHERE tablename = 'strong_sets'       AND schemaname = 'workout') THEN ALTER TABLE workout.strong_sets       SET SCHEMA public; END IF;
-    IF EXISTS (SELECT FROM pg_tables WHERE tablename = 'manual_workouts'   AND schemaname = 'workout') THEN ALTER TABLE workout.manual_workouts   SET SCHEMA public; END IF;
-    IF EXISTS (SELECT FROM pg_tables WHERE tablename = 'manual_exercises'  AND schemaname = 'workout') THEN ALTER TABLE workout.manual_exercises  SET SCHEMA public; END IF;
-    IF EXISTS (SELECT FROM pg_tables WHERE tablename = 'manual_sets'       AND schemaname = 'workout') THEN ALTER TABLE workout.manual_sets       SET SCHEMA public; END IF;
     IF EXISTS (SELECT FROM pg_tables WHERE tablename = 'exercises'         AND schemaname = 'workout') THEN ALTER TABLE workout.exercises         SET SCHEMA public; END IF;
     IF EXISTS (SELECT FROM pg_tables WHERE tablename = 'training_programs' AND schemaname = 'workout') THEN ALTER TABLE workout.training_programs SET SCHEMA public; END IF;
     IF EXISTS (SELECT FROM pg_tables WHERE tablename = 'training_blocks'   AND schemaname = 'workout') THEN ALTER TABLE workout.training_blocks   SET SCHEMA public; END IF;
@@ -91,7 +85,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS health_conditions TEXT;
 
 -- Migrate: workout source preference
 ALTER TABLE users ADD COLUMN IF NOT EXISTS workout_source TEXT
-    CHECK (workout_source IN ('hevy', 'manual', 'strong'));
+    CHECK (workout_source IN ('hevy'));
 
 -- Migrate: Clerk auth
 ALTER TABLE users ADD COLUMN IF NOT EXISTS clerk_user_id TEXT UNIQUE;
@@ -402,45 +396,6 @@ CREATE TABLE IF NOT EXISTS nutrition_foods (
     threonine_g REAL, tryptophan_g REAL, tyrosine_g REAL, valine_g REAL
 );
 CREATE INDEX IF NOT EXISTS idx_nutrition_foods_user_date ON nutrition_foods (user_id, date);
-
-
--- -----------------------------------------------------------------------------
--- Strength — Strong app (CSV export)
--- -----------------------------------------------------------------------------
-
-CREATE TABLE IF NOT EXISTS strong_workouts (
-    id               SERIAL      PRIMARY KEY,
-    user_id          INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    external_id      TEXT        NOT NULL,
-    title            TEXT,
-    started_at       TIMESTAMPTZ,
-    duration_seconds INTEGER,
-    synced_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (user_id, external_id)
-);
-
-CREATE TABLE IF NOT EXISTS strong_exercises (
-    id             SERIAL  PRIMARY KEY,
-    workout_id     INTEGER NOT NULL REFERENCES strong_workouts(id) ON DELETE CASCADE,
-    title          TEXT    NOT NULL,
-    notes          TEXT,
-    exercise_index INTEGER
-);
-
-CREATE TABLE IF NOT EXISTS strong_sets (
-    id               SERIAL  PRIMARY KEY,
-    exercise_id      INTEGER NOT NULL REFERENCES strong_exercises(id) ON DELETE CASCADE,
-    set_index        INTEGER,
-    weight_kg        REAL,
-    reps             INTEGER,
-    duration_seconds INTEGER,
-    distance_meters  REAL,
-    rpe              REAL,
-    estimated_1rm    REAL,
-    performance_tag  TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_strong_workouts_user ON strong_workouts (user_id, started_at);
 
 
 -- -----------------------------------------------------------------------------
@@ -866,9 +821,10 @@ CREATE INDEX IF NOT EXISTS idx_training_blocks_user
 
 
 -- -----------------------------------------------------------------------------
--- Canonical exercise library (shared by Manual and Strong modes)
+-- Canonical exercise library (fuzzy name matching for text-to-Hevy logging)
 -- Populated by db/seed_exercises.sql on first run.
--- Hevy has its own exercise_template_id from the API and does not use this table.
+-- Hevy has its own exercise_template_id from the API; this table is used for
+-- user-contributed exercise names when no Hevy template match is found.
 -- -----------------------------------------------------------------------------
 
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
@@ -913,50 +869,6 @@ CREATE TABLE IF NOT EXISTS hevy_exercise_templates (
 CREATE INDEX IF NOT EXISTS idx_hevy_templates_title_trgm
     ON hevy_exercise_templates USING GIN (lower(title) gin_trgm_ops);
 
-
--- -----------------------------------------------------------------------------
--- Manual workout logging
--- -----------------------------------------------------------------------------
-
-CREATE TABLE IF NOT EXISTS manual_workouts (
-    id         SERIAL      PRIMARY KEY,
-    user_id    INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    title      TEXT,
-    notes      TEXT,
-    start_time TIMESTAMPTZ,
-    logged_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE INDEX IF NOT EXISTS idx_manual_workouts_user ON manual_workouts (user_id, start_time DESC);
-
-CREATE TABLE IF NOT EXISTS manual_exercises (
-    id             SERIAL  PRIMARY KEY,
-    workout_id     INTEGER NOT NULL REFERENCES manual_workouts(id) ON DELETE CASCADE,
-    exercise_id    UUID    REFERENCES exercises(id),
-    title          TEXT    NOT NULL,
-    notes          TEXT,
-    exercise_index INTEGER
-);
-CREATE INDEX IF NOT EXISTS idx_manual_exercises_workout ON manual_exercises (workout_id);
-
-CREATE TABLE IF NOT EXISTS manual_sets (
-    id               SERIAL  PRIMARY KEY,
-    exercise_id      INTEGER NOT NULL REFERENCES manual_exercises(id) ON DELETE CASCADE,
-    set_index        INTEGER,
-    set_type         TEXT,
-    weight_kg        REAL,
-    reps             INTEGER,
-    rpe              REAL,
-    estimated_1rm    REAL,
-    performance_tag  TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_manual_sets_exercise ON manual_sets (exercise_id);
-
--- Migration: replace manual_exercise_templates placeholder with canonical exercises table.
--- On a fresh DB these are no-ops (columns don't exist yet).
--- On an existing DB this drops the old text FK, adds the UUID FK, and removes the old table.
-ALTER TABLE manual_exercises DROP COLUMN IF EXISTS exercise_template_id;
-ALTER TABLE manual_exercises ADD COLUMN IF NOT EXISTS exercise_id UUID REFERENCES exercises(id);
-DROP TABLE IF EXISTS manual_exercise_templates;
 
 -- Migration: add ON DELETE SET NULL to exercises.created_by if the constraint is missing.
 -- User-contributed exercises remain in the library when the user account is deleted.

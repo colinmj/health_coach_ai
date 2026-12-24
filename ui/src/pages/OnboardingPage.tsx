@@ -30,10 +30,6 @@ const SETUP_NOTES: Record<string, { text: string; inputLabel?: string; inputPlac
   //   text: 'Once setup is complete, connect your Oura account from the sidebar.',
   //   oauthProvider: 'oura',
   // },
-  // DISABLED: strong — uncomment to re-enable
-  // strong: {
-  //   text: 'Export your workout history from the Strong app as a CSV and upload via the sidebar.',
-  // },
   whoop: {
     text: 'Once setup is complete, connect your Whoop account from the sidebar.',
   },

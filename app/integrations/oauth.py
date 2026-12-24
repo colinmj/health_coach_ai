@@ -13,6 +13,7 @@ import httpx
 from jose import JWTError, jwt
 
 from db.connection import get_connection
+from integrations.credentials import update_workout_source
 from services.encryption import encrypt_token
 
 
@@ -169,4 +170,5 @@ def store_oauth_tokens(user_id: int, provider: str, tokens: dict) -> None:
                 str(external_uid) if external_uid is not None else None,
             ),
         )
+        update_workout_source(conn, user_id)
         conn.commit()

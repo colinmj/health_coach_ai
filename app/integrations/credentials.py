@@ -108,15 +108,10 @@ def mark_synced(conn, user_id: int, source: str) -> None:
 def update_workout_source(conn, user_id: int) -> None:
     """Recompute and persist workout_source from active workout integrations."""
     row = conn.execute(
-        """
-        SELECT source FROM user_integrations
-        WHERE user_id = %s AND source IN ('hevy', 'strong') AND is_active = TRUE
-        ORDER BY CASE source WHEN 'hevy' THEN 1 WHEN 'strong' THEN 2 END
-        LIMIT 1
-        """,
+        "SELECT source FROM user_integrations WHERE user_id = %s AND source = 'hevy' AND is_active = TRUE",
         (user_id,),
     ).fetchone()
-    source = row["source"] if row else "manual"
+    source = row["source"] if row else None
     conn.execute("UPDATE users SET workout_source = %s WHERE id = %s", (source, user_id))
 
 
