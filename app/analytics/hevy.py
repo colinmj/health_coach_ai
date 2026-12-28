@@ -129,6 +129,30 @@ def get_exercise_template_ids(user_id: int) -> list[dict]:
     return [dict(row) for row in rows]
 
 
+def get_body_measurements(
+    user_id: int,
+    since: str | None = None,
+    until: str | None = None,
+) -> list[dict]:
+    """Body measurements from Hevy, oldest-first, optionally filtered (YYYY-MM-DD)."""
+    conditions = ["user_id = %s"]
+    params: list = [user_id]
+    if since is not None:
+        conditions.append("date >= %s")
+        params.append(since)
+    if until is not None:
+        conditions.append("date <= %s")
+        params.append(until)
+    sql = (
+        "SELECT * FROM hevy_body_measurements WHERE "
+        + " AND ".join(conditions)
+        + " ORDER BY date"
+    )
+    with get_connection() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [dict(row) for row in rows]
+
+
 def get_recent_1rm_sessions(
     user_id: int,
     exercise_template_id: str,

@@ -125,6 +125,22 @@ def get_recent_workouts(
 
 
 @tool
+def get_hevy_body_measurements(since: str = "", until: str = "") -> str:
+    """Return body measurements logged in Hevy (weight, body composition, circumferences).
+    since/until are optional YYYY-MM-DD strings.
+    Returns a JSON list with fields: date, weight_kg, lean_mass_kg, fat_percent,
+    neck_cm, shoulder_cm, chest_cm, left_bicep_cm, right_bicep_cm,
+    left_forearm_cm, right_forearm_cm, abdomen_cm, waist_cm, hips_cm,
+    left_thigh_cm, right_thigh_cm, left_calf_cm, right_calf_cm, picture_url."""
+    user_id = get_request_user_id()
+    return json.dumps(hevy.get_body_measurements(
+        user_id=user_id,
+        since=since.strip() or None,
+        until=until.strip() or None,
+    ))
+
+
+@tool
 def get_exercise_list() -> str:
     """Return all known exercises with their template IDs and how many sessions they appear in.
     Use this to look up exercise_template_id values for other tools.

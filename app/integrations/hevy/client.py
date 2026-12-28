@@ -123,6 +123,29 @@ class HevyClient:
         resp = self._request("POST", "/v1/routines", json=body)
         return resp.json().get("routine", {})
 
+    def iter_body_measurements(self, page_size: int = 10) -> Iterator[dict]:
+        """Yield all body measurements, paginating automatically."""
+        page = 1
+        while True:
+            resp = self._request(
+                "GET", "/v1/body_measurements", params={"page": page, "pageSize": page_size}
+            )
+            data = resp.json()
+            yield from data.get("body_measurements", [])
+            if page >= data.get("page_count", 1):
+                break
+            page += 1
+
+    def get_body_measurement(self, date: str) -> dict | None:
+        """Return a single measurement by date (YYYY-MM-DD), or None if not found."""
+        try:
+            resp = self._request("GET", f"/v1/body_measurements/{date}")
+            return resp.json()
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 404:
+                return None
+            raise
+
     def __enter__(self) -> "HevyClient":
         return self
 

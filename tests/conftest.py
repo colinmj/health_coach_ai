@@ -43,7 +43,7 @@ def db():
     # Truncate and seed within the transaction — never committed, fully rolled
     # back at the end so the real database is left completely untouched.
     conn.execute(
-        "TRUNCATE hevy_sets, hevy_exercises, hevy_workouts, "
+        "TRUNCATE hevy_sets, hevy_exercises, hevy_workouts, hevy_body_measurements, "
         "sleep, recovery, activities, body_measurements, nutrition_daily, "
         "action_compliance, actions, goals, "
         "sessions, messages, insights, user_integrations, user_data_imports, users CASCADE"

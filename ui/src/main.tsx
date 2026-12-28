@@ -13,6 +13,7 @@ import { OnboardingPage } from './pages/OnboardingPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { FormCheckPage } from './pages/FormCheckPage'
 import { WorkoutBuilderPage } from './pages/WorkoutBuilderPage'
+import { LogWorkoutPage } from './pages/LogWorkoutPage'
 import { PhysiquePage } from './pages/PhysiquePage'
 import { TrainingLayout } from './layouts/TrainingLayout'
 import { useAuthStore } from './stores/authStore'
@@ -92,6 +93,8 @@ createRoot(document.getElementById('root')!).render(
                               <Route index element={<Navigate to="/training/form-analyzer" replace />} />
                               <Route path="form-analyzer" element={<FormCheckPage />} />
                               <Route path="workout-builder" element={<WorkoutBuilderPage />} />
+                              <Route path="log" element={<LogWorkoutPage />} />
+                              <Route path="manual-log" element={<Navigate to="/training/log" replace />} />
                               {import.meta.env.VITE_FEATURE_PHYSIQUE === 'true' && (
                                 <Route path="physique" element={<PhysiquePage />} />
                               )}

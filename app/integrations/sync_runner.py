@@ -1,18 +1,32 @@
 """Orchestrates per-user syncs and imports, and reports their status."""
 
+import logging
+
 from db.connection import get_connection
 from db.context import set_current_user_id
 from integrations.catalog import SOURCE_META
 from integrations.credentials import mark_synced, needs_sync
 from integrations.cronometer.sync import auto_sync_csv
-from integrations.hevy.sync import sync_workouts
+from integrations.hevy.sync import sync_workouts, sync_body_measurements
 from integrations.whoop.sync import sync_whoop
 from integrations.withings.sync import sync_withings
 # DISABLED: from integrations.oura.sync import sync_oura
 
+logger = logging.getLogger(__name__)
+
+
+def _sync_hevy_all() -> None:
+    """Run workout sync then body measurements sync. Each failure is independent."""
+    sync_workouts()
+    try:
+        sync_body_measurements()
+    except Exception:
+        logger.exception("Hevy body measurements sync failed; workout sync succeeded")
+
+
 # Sources pulled from provider APIs. Cronometer is upload-only.
 _SYNC_HANDLERS = {
-    "hevy":     sync_workouts,
+    "hevy":     _sync_hevy_all,
     "whoop":    sync_whoop,
     "withings": sync_withings,
     # DISABLED: "oura": sync_oura,

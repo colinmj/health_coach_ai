@@ -7,6 +7,7 @@ from agent.tools.strength import (
     get_workout_performance,
     get_exercise_list,
     get_recent_workouts,
+    get_hevy_body_measurements,
 )
 from agent.tools.recovery import (
     list_activity_sports,
@@ -120,6 +121,7 @@ TOOL_REGISTRY: list[tuple] = [
     (get_hevy_routines,                  {"strength"},                      {"strength": "hevy"}),
     (create_hevy_routine,                {"strength"},                      {"strength": "hevy"}),
     (get_lift_progression,               {"strength"},                      {"strength": "hevy"}),
+    (get_hevy_body_measurements,         {"strength"},                      {"strength": "hevy"}),
 ]
 
 

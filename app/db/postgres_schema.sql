@@ -287,6 +287,37 @@ CREATE TABLE IF NOT EXISTS body_measurements (
 
 
 -- -----------------------------------------------------------------------------
+-- Hevy body measurements
+-- -----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS hevy_body_measurements (
+    id               SERIAL      PRIMARY KEY,
+    user_id          INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    date             DATE        NOT NULL,
+    weight_kg        REAL,
+    lean_mass_kg     REAL,
+    fat_percent      REAL,
+    neck_cm          REAL,
+    shoulder_cm      REAL,
+    chest_cm         REAL,
+    left_bicep_cm    REAL,
+    right_bicep_cm   REAL,
+    left_forearm_cm  REAL,
+    right_forearm_cm REAL,
+    abdomen_cm       REAL,
+    waist_cm         REAL,
+    hips_cm          REAL,
+    left_thigh_cm    REAL,
+    right_thigh_cm   REAL,
+    left_calf_cm     REAL,
+    right_calf_cm    REAL,
+    picture_url      TEXT,
+    synced_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (user_id, date)
+);
+
+
+-- -----------------------------------------------------------------------------
 -- Nutrition — Cronometer (or any future source)
 -- -----------------------------------------------------------------------------
 

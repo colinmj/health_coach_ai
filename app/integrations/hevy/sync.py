@@ -232,6 +232,87 @@ def sync_workouts() -> None:
     print("Sync complete.")
 
 
+# Hevy API omits _cm suffix on these seven lower-body circumference fields.
+_NO_CM_FIELDS = frozenset({
+    "abdomen", "waist", "hips",
+    "left_thigh", "right_thigh", "left_calf", "right_calf",
+})
+
+
+def _normalise_measurement(m: dict) -> dict:
+    """Rename no-suffix circumference fields to *_cm for schema consistency."""
+    out = dict(m)
+    for field in _NO_CM_FIELDS:
+        if field in out:
+            out[f"{field}_cm"] = out.pop(field)
+    return out
+
+
+def sync_body_measurements() -> None:
+    user_id = get_request_user_id()
+
+    with get_hevy_client(user_id) as client:
+        raw = list(client.iter_body_measurements())
+
+    measurements = [_normalise_measurement(m) for m in raw]
+    fetched_dates = [m["date"] for m in measurements]
+
+    with get_connection() as conn:
+        for m in measurements:
+            conn.execute(
+                """
+                INSERT INTO hevy_body_measurements
+                    (user_id, date, weight_kg, lean_mass_kg, fat_percent,
+                     neck_cm, shoulder_cm, chest_cm,
+                     left_bicep_cm, right_bicep_cm, left_forearm_cm, right_forearm_cm,
+                     abdomen_cm, waist_cm, hips_cm,
+                     left_thigh_cm, right_thigh_cm, left_calf_cm, right_calf_cm,
+                     picture_url)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (user_id, date) DO UPDATE SET
+                    weight_kg        = EXCLUDED.weight_kg,
+                    lean_mass_kg     = EXCLUDED.lean_mass_kg,
+                    fat_percent      = EXCLUDED.fat_percent,
+                    neck_cm          = EXCLUDED.neck_cm,
+                    shoulder_cm      = EXCLUDED.shoulder_cm,
+                    chest_cm         = EXCLUDED.chest_cm,
+                    left_bicep_cm    = EXCLUDED.left_bicep_cm,
+                    right_bicep_cm   = EXCLUDED.right_bicep_cm,
+                    left_forearm_cm  = EXCLUDED.left_forearm_cm,
+                    right_forearm_cm = EXCLUDED.right_forearm_cm,
+                    abdomen_cm       = EXCLUDED.abdomen_cm,
+                    waist_cm         = EXCLUDED.waist_cm,
+                    hips_cm          = EXCLUDED.hips_cm,
+                    left_thigh_cm    = EXCLUDED.left_thigh_cm,
+                    right_thigh_cm   = EXCLUDED.right_thigh_cm,
+                    left_calf_cm     = EXCLUDED.left_calf_cm,
+                    right_calf_cm    = EXCLUDED.right_calf_cm,
+                    picture_url      = EXCLUDED.picture_url,
+                    synced_at        = NOW()
+                """,
+                (
+                    user_id, m["date"],
+                    m.get("weight_kg"), m.get("lean_mass_kg"), m.get("fat_percent"),
+                    m.get("neck_cm"), m.get("shoulder_cm"), m.get("chest_cm"),
+                    m.get("left_bicep_cm"), m.get("right_bicep_cm"),
+                    m.get("left_forearm_cm"), m.get("right_forearm_cm"),
+                    m.get("abdomen_cm"), m.get("waist_cm"), m.get("hips_cm"),
+                    m.get("left_thigh_cm"), m.get("right_thigh_cm"),
+                    m.get("left_calf_cm"), m.get("right_calf_cm"),
+                    m.get("picture_url"),
+                ),
+            )
+        # Only delete stale dates when we got ≥1 record back; guards against
+        # wiping the table on a transient empty response.
+        if fetched_dates:
+            conn.execute(
+                "DELETE FROM hevy_body_measurements WHERE user_id = %s AND date != ALL(%s)",
+                (user_id, fetched_dates),
+            )
+        conn.commit()
+
+
 if __name__ == "__main__":
     set_current_user_id(get_cli_user_id())
     sync_workouts()
