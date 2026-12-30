@@ -9,6 +9,7 @@ from PIL import Image
 from db.context import set_current_user_id
 from features.physique.service import (
     PhysiqueServiceError,
+    PhysiqueRateLimitError,
     _strip_exif,
     convert_to_metric,
     get_measurements,
@@ -42,9 +43,16 @@ class TestConvertToMetric:
         result = convert_to_metric({"weight_kg": 80.0, "date": "2024-01-01"}, "metric")
         assert "date" not in result
 
-    def test_none_values_excluded(self):
+    def test_none_values_excluded_metric(self):
+        # None = "leave unchanged" — dropped in both unit systems
         result = convert_to_metric({"weight_kg": None, "waist_cm": 80.0}, "metric")
-        assert "weight_kg" not in result or result.get("weight_kg") is None
+        assert "weight_kg" not in result
+        assert result["waist_cm"] == 80.0
+
+    def test_none_values_excluded_imperial(self):
+        result = convert_to_metric({"weight_kg": None, "waist_cm": 32.0}, "imperial")
+        assert "weight_kg" not in result
+        assert "waist_cm" in result  # 32 in → converted
 
 
 # ---------------------------------------------------------------------------
@@ -181,6 +189,34 @@ class TestLogMeasurement:
 
         assert put_called[0]["neck_cm"] == 38.0
 
+    def test_put_payload_excludes_picture_url(self, db):
+        """PUT to Hevy must never include picture_url — it is read-only on the Hevy API.
+
+        picture_url is excluded from _MEASUREMENT_FIELDS (so it doesn't enter merged)
+        and also from _SKIP_ON_WRITE in _to_hevy_body() as a belt-and-suspenders guard.
+        PENDING: verify manually against Hevy whether a PUT with picture_url omitted
+        preserves or deletes the existing photo; update this comment once confirmed.
+        """
+        user_id = db._test_ids["user_id"]
+        set_current_user_id(user_id)
+        existing = {
+            "date": "2024-04-01",
+            "weight_kg": 80.0,
+            "picture_url": "https://cdn.example.com/photo.jpg",
+        }
+        put_called: list = []
+        client = self._make_client(existing, post_called=[], put_called=put_called)
+        orig_commit = db.commit
+        db.commit = lambda: None
+        try:
+            with patch("features.physique.service.get_hevy_client", return_value=client):
+                log_measurement(user_id, "2024-04-01", {"weight_kg": 79.0})
+        finally:
+            db.commit = orig_commit
+
+        assert len(put_called) == 1
+        assert "picture_url" not in put_called[0]
+
 
 # ---------------------------------------------------------------------------
 # EXIF stripping
@@ -199,6 +235,21 @@ class TestStripExif:
         img.save(buf, format="PNG")
         return buf.getvalue()
 
+    def _make_oriented_jpeg(self, orientation: int, width: int = 100, height: int = 50) -> bytes:
+        """Return a JPEG of the given size with an EXIF Orientation tag."""
+        img = Image.new("RGB", (width, height), color=(255, 128, 0))
+        exif = img.getexif()
+        exif[0x0112] = orientation  # 0x0112 = Orientation IFD tag
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", exif=exif.tobytes())
+        return buf.getvalue()
+
+    def _make_palette_png(self) -> bytes:
+        buf = io.BytesIO()
+        img = Image.new("P", (10, 10))
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+
     def test_jpeg_roundtrip(self):
         result = _strip_exif(self._make_jpeg(), "image/jpeg")
         assert len(result) > 0
@@ -209,6 +260,23 @@ class TestStripExif:
         result = _strip_exif(self._make_png(), "image/png")
         with Image.open(io.BytesIO(result)) as img:
             assert img.format == "PNG"
+
+    def test_orientation_6_swaps_dimensions_and_clears_tag(self):
+        # Orientation=6 (Rotate 90° CW): a 100×50 source becomes 50×100 after transpose.
+        jpeg = self._make_oriented_jpeg(6, width=100, height=50)
+        result = _strip_exif(jpeg, "image/jpeg")
+        with Image.open(io.BytesIO(result)) as out:
+            assert out.width == 50
+            assert out.height == 100
+            # Orientation tag must be absent (stripped via frombytes)
+            assert out.getexif().get(0x0112) is None
+
+    def test_palette_png_converts_to_rgb(self):
+        # Palette mode must be converted before re-encoding
+        result = _strip_exif(self._make_palette_png(), "image/png")
+        with Image.open(io.BytesIO(result)) as out:
+            assert out.format == "PNG"
+            assert out.mode == "RGB"
 
 
 # ---------------------------------------------------------------------------
@@ -289,6 +357,25 @@ class TestUploadPhoto:
         ).fetchone()
         assert row is not None
         assert row["picture_url"] == "https://cdn.example.com/photo.jpg"
+
+    def test_hevy_429_raises_rate_limit_error(self, db):
+        """A 429 from Hevy's image upload endpoint maps to PhysiqueRateLimitError."""
+        import httpx
+
+        user_id = db._test_ids["user_id"]
+        set_current_user_id(user_id)
+        client = MagicMock()
+        client.__enter__ = lambda s: s
+        client.__exit__ = MagicMock(return_value=False)
+        client.get_body_measurement.return_value = {"date": "2024-05-01"}
+        resp = MagicMock(spec=httpx.Response)
+        resp.status_code = 429
+        client.upload_body_measurement_image.side_effect = httpx.HTTPStatusError(
+            "rate limited", request=MagicMock(), response=resp
+        )
+        with patch("features.physique.service.get_hevy_client", return_value=client):
+            with pytest.raises(PhysiqueRateLimitError, match="100/day"):
+                upload_photo(user_id, "2024-05-01", self._jpeg_bytes(), "image/jpeg")
 
 
 # ---------------------------------------------------------------------------

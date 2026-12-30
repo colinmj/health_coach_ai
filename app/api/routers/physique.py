@@ -1,36 +1,32 @@
 """Physique API: body measurement logging and progress photo upload via Hevy."""
 
+import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from analytics import withings as withings_analytics
 from api.auth import get_current_user_id
-from db.connection import get_connection
 from features.physique import service as physique_service
-from integrations.hevy.client import HevyReauthRequired, get_hevy_client
+from integrations.hevy.client import HevyReauthRequired
 
 router = APIRouter(prefix="/physique", tags=["physique"])
 
+_CHUNK_SIZE = 65_536  # 64 KB — read photo uploads in chunks to enforce the size cap early
 
-def _require_hevy(user_id: int) -> None:
-    """Raise HTTP 400 if the user hasn't connected or needs to reconnect Hevy."""
-    with get_connection() as conn:
-        row = conn.execute(
-            "SELECT is_active, needs_reauth, (access_token IS NOT NULL) AS has_token "
-            "FROM user_integrations WHERE user_id = %s AND source = 'hevy'",
-            (user_id,),
-        ).fetchone()
-    if not row or not row["has_token"] or not row["is_active"]:
-        raise HTTPException(status_code=400, detail="Connect Hevy to track physique.")
-    if row["needs_reauth"]:
-        raise HTTPException(status_code=400, detail="Reconnect Hevy to continue tracking physique.")
+
+def _svc_exc(exc: Exception) -> HTTPException:
+    """Convert a service-layer exception to an HTTPException."""
+    if isinstance(exc, physique_service.PhysiqueServiceError):
+        return HTTPException(status_code=exc.http_status, detail=str(exc))
+    # HevyReauthRequired
+    return HTTPException(status_code=400, detail=str(exc))
 
 
 class LogMeasurementRequest(BaseModel):
-    date: str
+    date: datetime.date
     units: Literal["metric", "imperial"] = "metric"
     weight_kg: float | None = None
     lean_mass_kg: float | None = None
@@ -50,6 +46,13 @@ class LogMeasurementRequest(BaseModel):
     left_calf_cm: float | None = None
     right_calf_cm: float | None = None
 
+    @field_validator("date")
+    @classmethod
+    def _not_future(cls, v: datetime.date) -> datetime.date:
+        if v > datetime.date.today():
+            raise ValueError("Measurement date cannot be in the future.")
+        return v
+
 
 @router.get("/measurements")
 def list_measurements(
@@ -57,8 +60,11 @@ def list_measurements(
     end: str | None = Query(None),
     user_id: int = Depends(get_current_user_id),
 ) -> list[dict]:
-    _require_hevy(user_id)
-    return physique_service.get_measurements(user_id, start=start, end=end)
+    try:
+        physique_service.require_hevy(user_id)
+        return physique_service.get_measurements(user_id, start=start, end=end)
+    except physique_service.PhysiqueServiceError as exc:
+        raise HTTPException(status_code=exc.http_status, detail=str(exc))
 
 
 @router.get("/body-composition")
@@ -76,58 +82,68 @@ async def log_measurement(
     body: LogMeasurementRequest,
     user_id: int = Depends(get_current_user_id),
 ) -> dict:
-    _require_hevy(user_id)
     raw_fields = body.model_dump(exclude={"date", "units"}, exclude_none=True)
     metric_fields = physique_service.convert_to_metric(raw_fields, body.units)
     try:
-        return await run_in_threadpool(physique_service.log_measurement, user_id, body.date, metric_fields)
-    except HevyReauthRequired:
-        raise HTTPException(status_code=400, detail="Reconnect Hevy to continue tracking physique.")
+        physique_service.require_hevy(user_id)
+        return await run_in_threadpool(
+            physique_service.log_measurement, user_id, body.date.isoformat(), metric_fields
+        )
+    except (physique_service.PhysiqueServiceError, HevyReauthRequired) as exc:
+        raise _svc_exc(exc)
 
 
 @router.post("/measurements/{date}/photo")
 async def upload_photo(
-    date: str,
+    date: datetime.date,
+    request: Request,
     file: UploadFile = File(...),
     user_id: int = Depends(get_current_user_id),
 ) -> dict:
-    _require_hevy(user_id)
-    image_bytes = await file.read()
+    if date > datetime.date.today():
+        raise HTTPException(status_code=400, detail="Measurement date cannot be in the future.")
+
+    # Fast reject on Content-Length before reading anything
+    cl = request.headers.get("content-length")
+    if cl is not None and int(cl) > physique_service._MAX_PHOTO_BYTES:
+        raise HTTPException(status_code=413, detail="Image exceeds the 10 MB limit.")
+
+    # Chunked read — stop as soon as the running total exceeds the cap
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(_CHUNK_SIZE)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > physique_service._MAX_PHOTO_BYTES:
+            raise HTTPException(status_code=413, detail="Image exceeds the 10 MB limit.")
+        chunks.append(chunk)
+    image_bytes = b"".join(chunks)
+
     content_type = file.content_type or ""
     try:
+        physique_service.require_hevy(user_id)
         return await run_in_threadpool(
-            physique_service.upload_photo, user_id, date, image_bytes, content_type
+            physique_service.upload_photo, user_id, date.isoformat(), image_bytes, content_type
         )
-    except physique_service.PhysiqueServiceError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    except HevyReauthRequired:
-        raise HTTPException(status_code=400, detail="Reconnect Hevy to continue tracking physique.")
+    except (physique_service.PhysiqueServiceError, HevyReauthRequired) as exc:
+        raise _svc_exc(exc)
 
 
 @router.get("/measurements/{date}/photo")
 async def refresh_photo_url(
-    date: str,
+    date: datetime.date,
     user_id: int = Depends(get_current_user_id),
 ) -> dict:
     """Re-fetch picture_url from Hevy and update the local cache."""
-    _require_hevy(user_id)
+    if date > datetime.date.today():
+        raise HTTPException(status_code=400, detail="Measurement date cannot be in the future.")
     try:
-        m = await run_in_threadpool(_fetch_hevy_measurement, user_id, date)
-    except HevyReauthRequired:
-        raise HTTPException(status_code=400, detail="Reconnect Hevy to continue tracking physique.")
-    if not m or not m.get("picture_url"):
-        raise HTTPException(status_code=404, detail="No photo found for this date.")
-    picture_url = m["picture_url"]
-    with get_connection() as conn:
-        conn.execute(
-            "UPDATE hevy_body_measurements SET picture_url = %s, synced_at = NOW() "
-            "WHERE user_id = %s AND date = %s",
-            (picture_url, user_id, date),
+        physique_service.require_hevy(user_id)
+        url = await run_in_threadpool(
+            physique_service.refresh_photo_url, user_id, date.isoformat()
         )
-        conn.commit()
-    return {"picture_url": picture_url}
-
-
-def _fetch_hevy_measurement(user_id: int, date: str) -> dict | None:
-    with get_hevy_client(user_id) as client:
-        return client.get_body_measurement(date)
+    except (physique_service.PhysiqueServiceError, HevyReauthRequired) as exc:
+        raise _svc_exc(exc)
+    return {"picture_url": url}
