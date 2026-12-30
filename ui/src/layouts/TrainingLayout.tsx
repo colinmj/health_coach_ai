@@ -5,9 +5,7 @@ const TRAINING_SUB_NAV = [
   { to: '/training/form-analyzer', label: 'Form Analyzer' },
   { to: '/training/workout-builder', label: 'Workout Builder' },
   { to: '/training/log', label: 'Log Workout' },
-  ...(import.meta.env.VITE_FEATURE_PHYSIQUE === 'true'
-    ? [{ to: '/training/physique', label: 'Physique' }]
-    : []),
+  { to: '/training/physique', label: 'Physique' },
 ]
 
 function NavItem({ to, label }: { to: string; label: string }) {

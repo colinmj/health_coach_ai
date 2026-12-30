@@ -135,6 +135,12 @@ export async function getSyncStatus(): Promise<SyncIntegration[]> {
   return res.json()
 }
 
+export async function getSourceMap(): Promise<Record<string, string>> {
+  const res = await apiFetch(`${BASE}/sync/source-map`)
+  if (!res.ok) throw new Error('Failed to fetch source map')
+  return res.json()
+}
+
 export async function triggerSync(): Promise<void> {
   const res = await apiFetch(`${BASE}/sync/trigger`, { method: 'POST' })
   if (!res.ok) throw new Error('Failed to trigger sync')
@@ -403,6 +409,90 @@ export async function saveHevyWorkout(
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     throw new Error((err as { detail?: string }).detail ?? 'Save failed')
+  }
+  return res.json()
+}
+
+// Physique — Hevy body measurements
+
+export interface BodyMeasurement {
+  date: string
+  weight_kg: number | null
+  lean_mass_kg: number | null
+  fat_percent: number | null
+  neck_cm: number | null
+  shoulder_cm: number | null
+  chest_cm: number | null
+  left_bicep_cm: number | null
+  right_bicep_cm: number | null
+  left_forearm_cm: number | null
+  right_forearm_cm: number | null
+  abdomen_cm: number | null
+  waist_cm: number | null
+  hips_cm: number | null
+  left_thigh_cm: number | null
+  right_thigh_cm: number | null
+  left_calf_cm: number | null
+  right_calf_cm: number | null
+  picture_url: string | null
+}
+
+export type PhysiqueUnits = 'metric' | 'imperial'
+
+export async function getPhysiqueMeasurements(start?: string, end?: string): Promise<BodyMeasurement[]> {
+  const params = new URLSearchParams()
+  if (start) params.set('start', start)
+  if (end) params.set('end', end)
+  const qs = params.toString()
+  const res = await apiFetch(`${BASE}/physique/measurements${qs ? `?${qs}` : ''}`)
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Failed to fetch measurements')
+  }
+  return res.json()
+}
+
+export async function logPhysiqueMeasurement(
+  data: Partial<Omit<BodyMeasurement, 'date' | 'picture_url'>> & { date: string; units?: PhysiqueUnits },
+): Promise<BodyMeasurement> {
+  const res = await apiFetch(`${BASE}/physique/measurements`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Failed to save measurement')
+  }
+  return res.json()
+}
+
+export interface WithingsBodyComposition {
+  date: string
+  weight_kg: number | null
+  fat_ratio: number | null
+  muscle_mass_kg: number | null
+  fat_free_mass_kg: number | null
+  bone_mass_kg: number | null
+}
+
+export async function getBodyComposition(start?: string, end?: string): Promise<WithingsBodyComposition[]> {
+  const params = new URLSearchParams()
+  if (start) params.set('start', start)
+  if (end) params.set('end', end)
+  const qs = params.toString()
+  const res = await apiFetch(`${BASE}/physique/body-composition${qs ? `?${qs}` : ''}`)
+  if (!res.ok) throw new Error('Failed to fetch body composition')
+  return res.json()
+}
+
+export async function uploadPhysiquePhoto(date: string, file: File): Promise<BodyMeasurement> {
+  const form = new FormData()
+  form.append('file', file)
+  const res = await apiFetch(`${BASE}/physique/measurements/${date}/photo`, { method: 'POST', body: form })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Upload failed')
   }
   return res.json()
 }

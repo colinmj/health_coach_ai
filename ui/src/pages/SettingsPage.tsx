@@ -496,17 +496,20 @@ function IntegrationsTab() {
   async function handleConnect(source: string) {
     await createIntegrations([source], {})
     queryClient.invalidateQueries({ queryKey: ['sync-status'] })
+    queryClient.invalidateQueries({ queryKey: ['source-map'] })
   }
 
   async function handleDisconnect(source: string) {
     await deleteIntegration(source)
     queryClient.invalidateQueries({ queryKey: ['sync-status'] })
     queryClient.invalidateQueries({ queryKey: ['data-imports'] })
+    queryClient.invalidateQueries({ queryKey: ['source-map'] })
   }
 
   async function handleSaveRouting() {
     await saveDataImports(pendingAssignments)
     queryClient.invalidateQueries({ queryKey: ['data-imports'] })
+    queryClient.invalidateQueries({ queryKey: ['source-map'] })
     setPendingAssignments({})
     setRoutingSaved(true)
     setTimeout(() => setRoutingSaved(false), 2000)

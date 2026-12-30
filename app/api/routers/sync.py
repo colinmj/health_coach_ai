@@ -94,3 +94,13 @@ async def upload_bloodwork(
 @router.get("/status")
 def sync_status(user_id: int = Depends(get_current_user_id)) -> list[dict]:
     return get_sync_status(user_id)
+
+
+@router.get("/source-map")
+def source_map_endpoint(user_id: int = Depends(get_current_user_id)) -> dict[str, str]:
+    """Return domain→source map for the user's currently active integrations.
+
+    Example: {"strength": "hevy", "body_composition": "withings", "recovery": "whoop"}
+    """
+    from agent.tools._config import build_source_map
+    return build_source_map(user_id)

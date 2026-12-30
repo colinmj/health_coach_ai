@@ -87,6 +87,8 @@ def db():
         "integrations.hevy.client",
         "integrations.hevy.sync",
         "integrations.hevy.webhook",
+        "features.physique.service",
+        "api.routers.physique",
     ]
     with ExitStack() as stack:
         for mod in _modules:

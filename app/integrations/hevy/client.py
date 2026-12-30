@@ -18,6 +18,26 @@ from services.encryption import decrypt_token, encrypt_token
 _BASE_URL = "https://api.hevyapp.com"
 _PAGE_SIZE = 10
 
+# Seven Hevy circumference fields that lack a _cm suffix in the API.
+# Our DB uses *_cm for all length fields; convert back when writing to Hevy.
+_TO_HEVY_NAMES: dict[str, str] = {
+    "abdomen_cm": "abdomen",
+    "waist_cm": "waist",
+    "hips_cm": "hips",
+    "left_thigh_cm": "left_thigh",
+    "right_thigh_cm": "right_thigh",
+    "left_calf_cm": "left_calf",
+    "right_calf_cm": "right_calf",
+}
+
+# Fields that exist in our DB but must be omitted from POST/PUT payloads.
+_SKIP_ON_WRITE: frozenset[str] = frozenset({"id", "user_id", "synced_at", "picture_url"})
+
+
+def _to_hevy_body(fields: dict) -> dict:
+    """Convert our column names to Hevy API field names for POST/PUT request bodies."""
+    return {_TO_HEVY_NAMES.get(k, k): v for k, v in fields.items() if k not in _SKIP_ON_WRITE}
+
 
 class HevyReauthRequired(Exception):
     """Raised when a Hevy OAuth token cannot be refreshed and the user must reconnect."""
@@ -124,12 +144,20 @@ class HevyClient:
         return resp.json().get("routine", {})
 
     def iter_body_measurements(self, page_size: int = 10) -> Iterator[dict]:
-        """Yield all body measurements, paginating automatically."""
+        """Yield all body measurements, paginating automatically.
+
+        A 404 on page 1 is treated as "no measurements yet" rather than an error.
+        """
         page = 1
         while True:
-            resp = self._request(
-                "GET", "/v1/body_measurements", params={"page": page, "pageSize": page_size}
-            )
+            try:
+                resp = self._request(
+                    "GET", "/v1/body_measurements", params={"page": page, "pageSize": page_size}
+                )
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code == 404 and page == 1:
+                    return
+                raise
             data = resp.json()
             yield from data.get("body_measurements", [])
             if page >= data.get("page_count", 1):
@@ -145,6 +173,30 @@ class HevyClient:
             if e.response.status_code == 404:
                 return None
             raise
+
+    def create_body_measurement(self, fields: dict) -> None:
+        """POST /v1/body_measurements. Returns 201 with empty body."""
+        self._request("POST", "/v1/body_measurements", json=_to_hevy_body(fields))
+
+    def update_body_measurement(self, date: str, fields: dict) -> None:
+        """PUT /v1/body_measurements/{date}. All fields are overwritten; omitted → null."""
+        self._request("PUT", f"/v1/body_measurements/{date}", json=_to_hevy_body(fields))
+
+    def upload_body_measurement_image(
+        self, date: str, image_bytes: bytes, content_type: str
+    ) -> dict:
+        """PUT /v1/body_measurements/{date}/image as raw binary.
+
+        Returns the full updated BodyMeasurement object including picture_url.
+        Allowed: image/jpeg, image/png, image/webp. Max 10 MB / 50 MP.
+        """
+        resp = self._request(
+            "PUT",
+            f"/v1/body_measurements/{date}/image",
+            content=image_bytes,
+            headers={"Content-Type": content_type},
+        )
+        return resp.json()
 
     def __enter__(self) -> "HevyClient":
         return self
